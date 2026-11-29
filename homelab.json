@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Homelab",
-    "updated": "2026-11-25 17:20"
+    "updated": "2026-11-29 13:34"
   },
 
   "networks": [
@@ -10,7 +10,9 @@
       "name": "LAN",
       "cidr": "192.168.178.0/24",
       "domain": "home.arpa",
-      "dns": "192.168.178.73"
+      "dns": "192.168.178.1",
+      "dnsUpstream": ["192.168.178.73", "9.9.9.9"],
+      "dnsFallback": "public"
     }
   ],
 
@@ -28,9 +30,22 @@
       "model": "FRITZ!Box 7530 AX",
       "ip": "192.168.178.1",
       "icon": "fritz_logo",
+      "description": "Router, DHCP server and DNS forwarder",
       "ports": [
-        { "id": "lan1", "name": "LAN 1", "speed": "1G", "mode": "wan", "note": "Internet" },
-        { "id": "lan2", "name": "LAN 2", "speed": "1G", "status": "used" },
+        {
+          "id": "lan1",
+          "name": "LAN 1",
+          "speed": "1G",
+          "mode": "wan",
+          "note": "Internet"
+        },
+        {
+          "id": "lan2",
+          "name": "LAN 2",
+          "speed": "1G",
+          "status": "used",
+          "note": "Deco"
+        },
         { "id": "lan3", "name": "LAN 3", "speed": "1G", "status": "used" },
         { "id": "lan4", "name": "LAN 4", "speed": "1G" }
       ]
@@ -40,22 +55,65 @@
       "name": "Switch",
       "role": "switch",
       "icon": "switch",
-      "ports": [{ "id": "1" }, { "id": "2" }, { "id": "3" }, { "id": "4" }, { "id": "5" }]
+      "ports": [
+        { "id": "1" },
+        { "id": "2" },
+        { "id": "3" },
+        { "id": "4" },
+        { "id": "5" }
+      ]
+    },
+    {
+      "id": "deco-lounge-main",
+      "name": "Deco lounge (main)",
+      "role": "access-point",
+      "model": "TP-Link Deco X20",
+      "icon": "deco-tp-link-mesh-router",
+      "ip": "192.168.178.32",
+      "hostname": "deco-X20-lounge-main",
+      "description": "Access point mode, wired to the FRITZ!Box"
+    },
+    {
+      "id": "deco-lounge-aux",
+      "name": "Deco lounge (aux)",
+      "role": "access-point",
+      "model": "TP-Link Deco X20",
+      "icon": "deco-tp-link-mesh-router",
+      "ip": "192.168.178.33",
+      "hostname": "deco-X20-lounge-aux",
+      "description": "Mesh satellite, wireless backhaul"
+    },
+    {
+      "id": "deco-shack-aux",
+      "name": "Deco shack (aux)",
+      "role": "access-point",
+      "model": "TP-Link Deco X20",
+      "icon": "deco-tp-link-mesh-router",
+      "ip": "192.168.178.42",
+      "hostname": "deco-X20-shack-aux",
+      "description": "Mesh satellite, wireless backhaul"
     },
     {
       "id": "pve1",
       "name": "pve1",
       "role": "server",
       "model": "ThinkPad X220",
-      "os": "Proxmox VE",
+      "os": "Proxmox VE · Debian 13.7 (trixie)",
       "icon": "proxmox-light",
-      "osIcon": "debian",
       "ip": "192.168.178.68",
       "hostname": "pve1.home.arpa",
       "hardware": [
-        { "kind": "CPU", "name": "Intel Core i5-2520M", "detail": "2 cores · 4 threads · 2.5 GHz" },
+        {
+          "kind": "CPU",
+          "name": "Intel Core i5-2520M",
+          "detail": "2 cores · 4 threads · 2.5 GHz"
+        },
         { "kind": "Memory", "name": "8 GB DDR3", "detail": "7.6 GiB usable" },
-        { "kind": "SSD", "name": "128 GB SATA SSD", "detail": "HX128GSSDSATA3 · sda" }
+        {
+          "kind": "SSD",
+          "name": "128 GB SATA SSD",
+          "detail": "HX128GSSDSATA3 · sda"
+        }
       ],
       "guests": [
         {
@@ -64,7 +122,16 @@
           "type": "lxc",
           "ip": "192.168.178.61",
           "hostname": "openhamclock.home.arpa",
-          "services": [{ "name": "OpenHamClock", "icon": null, "ports": [{ "port": 3000, "label": "frontend" }, { "port": 3001, "label": "backend" }] }]
+          "services": [
+            {
+              "name": "OpenHamClock",
+              "icon": null,
+              "ports": [
+                { "port": 3000, "label": "frontend" },
+                { "port": 3001, "label": "backend" }
+              ]
+            }
+          ]
         },
         {
           "id": "wavelog",
@@ -72,7 +139,13 @@
           "type": "lxc",
           "ip": "192.168.178.70",
           "hostname": "wavelog.home.arpa",
-          "services": [{ "name": "Wavelog", "icon": "wavelog", "ports": [{ "port": 8086, "label": "frontend" }] }]
+          "services": [
+            {
+              "name": "Wavelog",
+              "icon": "wavelog",
+              "ports": [{ "port": 8086, "label": "frontend" }]
+            }
+          ]
         },
         {
           "id": "pihole",
@@ -80,7 +153,16 @@
           "type": "lxc",
           "ip": "192.168.178.73",
           "hostname": "pihole.home.arpa",
-          "services": [{ "name": "Pi-hole", "icon": "pi-hole", "ports": [{ "port": 80, "label": "frontend" }, { "port": 53, "label": "DNS", "protocol": "tcp/udp" }] }]
+          "services": [
+            {
+              "name": "Pi-hole",
+              "icon": "pi-hole",
+              "ports": [
+                { "port": 80, "label": "frontend" },
+                { "port": 53, "label": "DNS", "protocol": "tcp/udp" }
+              ]
+            }
+          ]
         },
         {
           "id": "radicale",
@@ -88,7 +170,13 @@
           "type": "lxc",
           "ip": "192.168.178.66",
           "hostname": "radicale.home.arpa",
-          "services": [{ "name": "Radicale", "icon": "radicale", "ports": [{ "port": 5232, "label": "frontend" }] }]
+          "services": [
+            {
+              "name": "Radicale",
+              "icon": "radicale",
+              "ports": [{ "port": 5232, "label": "frontend" }]
+            }
+          ]
         },
         {
           "id": "eolas",
@@ -96,15 +184,61 @@
           "type": "lxc",
           "ip": "192.168.178.71",
           "hostname": "eolas.home.arpa",
-          "services": [{ "name": "Eolas", "icon": null, "ports": [{ "port": 3000, "label": "frontend" }, { "port": 3001, "label": "API" }] }]
+          "services": [
+            {
+              "name": "Eolas",
+              "icon": null,
+              "ports": [
+                { "port": 3000, "label": "frontend" },
+                { "port": 3001, "label": "API" }
+              ]
+            }
+          ]
         }
       ]
     }
   ],
 
   "links": [
-    { "from": "internet", "to": "fritzbox", "toPort": "lan1", "type": "wan", "cable": "fibre" },
-    { "from": "fritzbox", "fromPort": "lan4", "to": "switch", "cable": "Cat6a", "speed": "1G" },
-    { "from": "switch", "fromPort": "1", "to": "pve1" }
+    {
+      "from": "internet",
+      "to": "fritzbox",
+      "toPort": "lan1",
+      "type": "wan",
+      "cable": "fibre"
+    },
+    {
+      "from": "fritzbox",
+      "fromPort": "lan4",
+      "to": "switch",
+      "cable": "Cat6a",
+      "speed": "1G"
+    },
+    {
+      "from": "switch",
+      "fromPort": "1",
+      "to": "pve1",
+      "cable": "Cat6",
+      "speed": "1G"
+    },
+    {
+      "from": "fritzbox",
+      "fromPort": "lan2",
+      "to": "deco-lounge-main",
+      "cable": "Cat6",
+      "speed": "1G"
+    },
+    {
+      "from": "deco-lounge-main",
+      "to": "deco-lounge-aux",
+      "type": "wireless",
+      "label": "mesh"
+    },
+    {
+      "from": "deco-lounge-main",
+      "to": "deco-shack-aux",
+      "type": "wireless",
+      "label": "mesh"
+    }
   ]
 }

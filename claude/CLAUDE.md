@@ -50,7 +50,8 @@ entry or folder under `services/` when a service is added to
 - Colours: near-black, neutral theme (no blue-grey tint). Page `#0a0a0a`
   with a faint dot grid; cards are solid (`#0f0f0f`), so the dots show only
   on the page background, never through cards. Server cards are a step
-  lighter (`#161616`) to stand apart from the network gear. Greys for text
+  lighter (`#161616`) to stand apart from the network gear; the Fritz!Box
+  card has a muted-red wash and the WiFi mesh a light-blue one. Greys for text
   and outlines; colour is kept for meaning: LAN blue (links, IPs, plugged
   ports), WAN/DNS red, the orange LXC panel. Hostnames are light grey.
   Palette lives in `C` at the top of `claude/generate.ts`.
@@ -82,8 +83,10 @@ entry or folder under `services/` when a service is added to
     or changed icon so its viewBox hugs the artwork (no white space). The
     generator then sizes icons by visible area so they all look
     proportional; keep it so.
-- Layout, top to bottom: internet, router, switch, then one card per
-  server with its LXCs in a grid inside it. A server's `hardware` list
+- Layout, top to bottom: internet, router, switch (with the WiFi mesh
+  beside it; when the mesh is taller, the other cards in that row keep
+  their own height and sit at the bottom of the row, so the link down to the
+  servers stays short and pve1 has no gap above it), then one card per server with its LXCs in a grid inside it. A server's `hardware` list
   (`kind`, `name`, `detail`) is drawn as small neutral tiles in the card's
   header, right of the model/IP; the LXC panel stays full width and is the
   visual focus.
@@ -91,14 +94,55 @@ entry or folder under `services/` when a service is added to
   dark grey outline, no icon), links coloured by network, accent bars on
   hardware tiles (grey now) and ports tinted with their cable's colour come
   from it.
-- A server's `osIcon` (e.g. `debian`) is drawn beside its main icon. All my
-  Proxmox nodes and LXCs are Debian; don't add `osIcon` to LXCs.
+- A server's `osIcon` (e.g. `debian`) is drawn beside its main icon. pve1
+  doesn't use one any more: it shows just the Proxmox logo, with Debian named
+  in its `os` line (`Proxmox VE · Debian 13.7 (trixie)`). Keep
+  `icons/debian.svg` for later. All my Proxmox nodes and LXCs are Debian;
+  don't add `osIcon` to LXCs.
 - Links are coloured by the network their ends' IPs sit on (LAN blue); WAN
   links are red. A plugged-in port is filled with its cable's colour.
-- DNS: a network's `dns` (an IP, or a list) is the DNS server its DHCP hands
-  out (mine: Pi-hole, `192.168.178.73`). It shows as `DNS <ip>` in the
-  Networks panel (keep it there) and as a red `DNS` pill beside the name of
-  the guest with that IP. Don't hardcode which guest is DNS; it follows the IP.
+- DNS: a network has three DNS fields. `dns` (an IP, or a list) is what its
+  DHCP hands out (mine: the Fritz!Box, `192.168.178.1`); `dnsUpstream` (same
+  shape) is the servers that one forwards to, in order (mine: Pi-hole
+  `.73`, then `9.9.9.9`); `dnsFallback` (a string, e.g. `public`) is its
+  failover. The path has its own DNS panel, under the
+  Networks panel (which keeps to name, CIDR and domain): one labelled line
+  per step: label, then the server's name (the device or guest with that
+  IP, or a well-known public resolver from `PUBLIC_DNS` in `generate.ts`,
+  e.g. `9.9.9.9` = Quad9), upstreams led by their pill only when that pill
+  also appears on a tile (so not Quad9), and the IP right-aligned at the edge:
+  `DHCP hands out  Fritz!Box  192.168.178.1` /
+  `forwards to  [DNS 1] Pi-hole  192.168.178.73` /
+  `falls back to  Quad9  9.9.9.9` / `if all fail  public DNS`.
+  Keep it uncluttered: no column that's empty on most lines. The pills
+  there match the ones on the tiles. Each device
+  or guest whose IP is in `dnsUpstream` gets a red pill numbered by position
+  (`DNS 1`, `DNS 2`, …): beside a guest's name, in a device card's tab.
+  The `dns` server itself and upstream IPs that match nothing (e.g.
+  `9.9.9.9`) get no pill. Don't hardcode which device or guest is DNS; it
+  follows the IPs.
+- Access points (`role: "access-point"`, stone grey) share the switch's row in
+  one mesh card with an angled name tab like the device cards: the units'
+  shared product line (models' common words, less model numbers), then the
+  role, i.e. `TP-Link Deco · WiFi mesh` like `Fritz!Box · router`. Inside,
+  compact tiles: icon, name, model, IP, hostname, and the `description`
+  (e.g. "Access point mode") as a small dim line. The Fritz!Box card has a
+  solid muted-red fill (mixed from its role colour), and the mesh card has a
+  faint light-blue wash (`meshCard`, solid) with its own stone-grey
+  outline: red is for WAN and DNS. The mesh is drawn as a little tree so the
+  main unit reads as the parent: the hub (the unit cabled to the router,
+  if it has wireless links) alone on top, centred, its satellites in a row
+  below. Without a hub, the units share one row. The
+  row is ordered by the router port each item hangs from, so links don't
+  cross. My Decos' hostnames are their Fritz!Box network names, not
+  `.home.arpa`; show them as they are. Their icon is my own
+  `icons/deco-tp-link-mesh-router.svg`; don't swap it for a TP-Link logo.
+- Wireless links (`"type": "wireless"`, e.g. the Deco mesh backhaul) are thin
+  dotted lines in the network's colour with their `label` beside them: live,
+  not dimmed, so they read differently from planned (dashed, dimmed) links.
+  They have no ports at either end. In the mesh they branch down from the hub
+  like the rest of the diagram: one trunk out of its bottom, across, and
+  down into each satellite, with the label under the line.
 - Hostnames: I use them alongside IPs (`<name>.home.arpa`, in each device's
   and guest's `hostname`). Show both. On guest tiles the hostname gets its
   own line under the IP.
@@ -107,7 +151,8 @@ entry or folder under `services/` when a service is added to
   important (web UI) first. One port: just `:8086`. Several: one per line
   (name row, then IP row), each with its label in small faint text before
   the number (`web UI :80` / `DNS :53`); extras beyond two show as `+n`.
-- The legend shows link, DNS and port symbols only (no LXC row); no planned-item
+- The legend shows link (incl. wireless), DNS ("DNS server (forwarding
+  order)") and port symbols only (no LXC row); no planned-item
   rows and no IP/hostname samples (they are self-evident).
 - Draw items with `"status": "planned"` dashed and dimmed.
 - Links must meet the card outlines at both ends.

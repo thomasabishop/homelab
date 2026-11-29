@@ -47,7 +47,12 @@ export interface Device {
   description?: Opt<string>; icon?: Opt<string>; status?: Opt<string>;
   ports?: Opt<Port[]>; hardware?: Opt<Hardware[]>; guests?: Opt<Guest[]>;
 }
-interface Network { id: string; name: string; cidr?: Opt<string>; domain?: Opt<string>; dns?: Opt<string | string[]>; color?: Opt<string>; description?: Opt<string> }
+// dns: what DHCP hands out; dnsUpstream: where that server forwards, in order;
+// dnsFallback: what it falls back to when those fail (e.g. "public").
+interface Network {
+  id: string; name: string; cidr?: Opt<string>; domain?: Opt<string>; dns?: Opt<string | string[]>;
+  dnsUpstream?: Opt<string | string[]>; dnsFallback?: Opt<string>; color?: Opt<string>; description?: Opt<string>;
+}
 export interface Link {
   from?: Opt<string>; to?: Opt<string>; fromPort?: Opt<string>; toPort?: Opt<string>;
   type?: Opt<string>; cable?: Opt<string>; speed?: Opt<string>; label?: Opt<string>; status?: Opt<string>;
@@ -58,7 +63,8 @@ interface Homelab {
 }
 
 // tab: width of the name tab on a tab card; the card body's top edge sits TAB_H lower.
-interface Box { x: number; y: number; w: number; h: number; tab?: number }
+// row: top of the tier the box sits in, when the box itself starts lower (mesh tiles).
+interface Box { x: number; y: number; w: number; h: number; tab?: number; row?: number }
 
 // ---------------------------------------------------------------- style
 
@@ -69,6 +75,7 @@ const C = {
   // them are a translucent white lift, so each nesting level gets lighter.
   card: "#0f0f0f",
   serverCard: "#161616", // server cards: a step lighter than the network gear
+  meshCard: "#1a1f26", // WiFi mesh card: a faint light-blue wash, still solid
   cardInner: "rgba(255, 255, 255, 0.03)",
   border: "#232323",
   text: "#f2f2f2",
@@ -84,6 +91,7 @@ const C = {
 };
 const ROLE_COLOR: Record<string, string> = {
   internet: "#9a9a9a", router: "#ff5a4e", switch: "#8a8a8a", server: "#5e5e5e",
+  "access-point": "#a8a29e", // warm stone grey: neutral, but apart from the switch and server greys
 };
 const GUEST_COLOR: Record<string, string> = { lxc: "#d9822b", vm: "#4f9cf9" };
 const NET_PALETTE = ["#4f9cf9", "#e5a54b", "#a371f7", "#3fb950", "#e5534b", "#39c5cf"];
@@ -130,6 +138,13 @@ function tint(hex: string, alpha: number): string {
   return `rgba(${m.slice(1).map((h) => parseInt(h, 16)).join(", ")}, ${alpha})`;
 }
 const r1 = (n: number) => Math.round(n * 10) / 10;
+// Solid blend of two #rrggbb colours (a = share of b), for tinted cards that
+// must stay opaque so the page's dots don't show through.
+function mix(a: string, b: string, t: number): string {
+  const rgb = (h: string) => (h.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)?.slice(1) ?? ["0f", "0f", "0f"]).map((x) => parseInt(x, 16));
+  const [p, q] = [rgb(a), rgb(b)];
+  return "#" + p.map((v, i) => Math.round(v * (1 - t) + q[i] * t).toString(16).padStart(2, "0")).join("");
+}
 const isPlanned = (x: { status?: Opt<string> }) => x.status === "planned";
 
 // Text is drawn as outlines (see fonts.ts), so widths here are exact.
@@ -248,27 +263,57 @@ const ipColor = (ip: string) => networkOf(ip)?.color ?? NET_PALETTE[0];
   }
 }
 
-// DNS servers: the IPs each network hands its clients. Ones inside the network
-// must belong to a device or guest; outside ones (e.g. 1.1.1.1) are fine.
-const dnsOf = (n: Network): string[] =>
-  (Array.isArray(n.dns) ? n.dns : [n.dns]).filter(has).map((ip) => ip.trim());
-const dnsFor = new Map<string, NetInfo[]>(); // IP -> networks it serves DNS for
+// DNS: `dns` is what each network's DHCP hands out (shown only in the Networks
+// panel); `dnsUpstream` is where that server forwards, in order, and those
+// servers get a numbered pill ("DNS 1", "DNS 2", …). IPs inside the network
+// must belong to a device or guest; outside ones (e.g. 9.9.9.9) are fine.
+const ipList = (v: Opt<string | string[]>): string[] => (Array.isArray(v) ? v : [v]).filter(has).map((ip) => ip.trim());
+const dnsOf = (n: Network) => ipList(n.dns);
+const upstreamOf = (n: Network) => ipList(n.dnsUpstream);
+const dnsRank = new Map<string, number>(); // upstream IP -> its 1-based forwarding position
 {
-  const owned = new Set(devices.flatMap((d) => [d.ip, ...(d.guests ?? []).map((g) => g.ip)]).filter(has));
+  const owned = new Set(devices.flatMap((d) => [d.ip, ...(d.guests ?? []).map((g) => g.ip)]).filter(has).map((ip) => ip.trim()));
   for (const n of netInfo) {
-    for (const ip of dnsOf(n.net)) {
-      const v = parseIp(ip);
-      if (v === null) { warn(`network "${n.net.id}": DNS "${ip}" is not a valid IPv4 address`); continue; }
-      const inside = n.parsed && ((v & n.parsed.mask) >>> 0) === n.parsed.base;
-      if (inside && !owned.has(ip)) warn(`network "${n.net.id}": DNS ${ip} is not the IP of any device or guest`);
-      dnsFor.set(ip, [...(dnsFor.get(ip) ?? []), n]);
+    for (const [field, ips] of [["DNS", dnsOf(n.net)], ["upstream DNS", upstreamOf(n.net)]] as const) {
+      ips.forEach((ip, i) => {
+        const v = parseIp(ip);
+        if (v === null) return warn(`network "${n.net.id}": ${field} "${ip}" is not a valid IPv4 address`);
+        const inside = n.parsed && ((v & n.parsed.mask) >>> 0) === n.parsed.base;
+        if (inside && !owned.has(ip)) warn(`network "${n.net.id}": ${field} ${ip} is not the IP of any device or guest`);
+        if (field === "upstream DNS" && !dnsRank.has(ip)) dnsRank.set(ip, i + 1);
+      });
     }
   }
 }
+// The pill for a device or guest that is an upstream DNS server, else "".
+const dnsPill = (ip: Opt<string>) => (has(ip) && dnsRank.has(ip.trim()) ? `DNS ${dnsRank.get(ip.trim())}` : "");
+// Well-known public resolvers, so an upstream like 9.9.9.9 can be named in
+// the Networks panel. Anything else is named after the device or guest with
+// that IP, or left unnamed.
+const PUBLIC_DNS: Record<string, string> = {
+  "9.9.9.9": "Quad9", "149.112.112.112": "Quad9",
+  "1.1.1.1": "Cloudflare", "1.0.0.1": "Cloudflare",
+  "8.8.8.8": "Google", "8.8.4.4": "Google",
+  "208.67.222.222": "OpenDNS", "208.67.220.220": "OpenDNS",
+};
+// Name of the device or guest with this IP, else "".
+function ownerName(ip: string): string {
+  for (const d of devices) {
+    if (d.ip?.trim() === ip) return d.name;
+    const g = (d.guests ?? []).find((gu) => gu.ip?.trim() === ip);
+    if (g) return g.name;
+  }
+  return "";
+}
+const ipName = (ip: string) => ownerName(ip) || (PUBLIC_DNS[ip] ?? "");
 
 // A link takes the colour of the network its ends sit on (WAN links are red).
 const ipOfId = (id: string) => deviceById.get(id)?.ip ?? guestOwner.get(id)?.guests?.find((g) => g.id === id)?.ip;
 const isWanLink = (l: Link) => (l.type ?? "").toLowerCase() === "wan";
+// Wireless links (e.g. a mesh backhaul) are drawn dotted and never plug into ports.
+const isWireless = (l: Link) => (l.type ?? "").toLowerCase() === "wireless";
+// Thin round dots: unlike planned links (dashed, dimmed), a wireless link is live.
+const WIRELESS_DASH = `stroke-width="1.8" stroke-dasharray="0.1 5" stroke-linecap="round"`;
 const linkNet = (l: Link) => [l.to, l.from].filter(has).map((id) => networkOf(ipOfId(id))).find(Boolean);
 const linkColor = (l: Link) => (isWanLink(l) ? C.wan : linkNet(l)?.color ?? C.lan);
 
@@ -280,6 +325,10 @@ links.forEach((l, i) => {
   const missing = [l.from, l.to].filter((e) => !has(e) || (!deviceById.has(e) && !guestOwner.has(e)));
   if (missing.length) return warn(`${label}: no device or guest named ${missing.map((m) => `"${m ?? ""}"`).join(", ")}`);
   if (l.from === l.to) return warn(`${label}: links a device to itself`);
+  if (isWireless(l) && (has(l.fromPort) || has(l.toPort))) {
+    warn(`${label}: wireless links have no ports, ignoring ${[l.fromPort, l.toPort].filter(has).map((p) => `"${p}"`).join(", ")}`);
+    l = { ...l, fromPort: null, toPort: null };
+  }
   for (const [end, port] of [[l.from!, l.fromPort], [l.to!, l.toPort]] as const) {
     if (!has(port)) continue;
     const d = deviceById.get(end);
@@ -397,17 +446,31 @@ function dimmed(planned: boolean, inner: string): string {
 
 const roleOf = (d: Device) => (has(d.role) ? d.role.toLowerCase() : "other");
 const roleColor = (d: Device) => ROLE_COLOR[roleOf(d)] ?? C.dim;
+// The router's card is washed with its own red.
+const TINTED_ROLES = new Set(["router"]);
+const cardFill = (d: Opt<Device>) => (d && TINTED_ROLES.has(roleOf(d)) ? mix(C.card, roleColor(d), 0.08) : C.card);
+
+// Small rounded label, e.g. the DNS marker on a guest. x/y = top-left.
+const PILL_H = 15;
+const pillWidth = (label: string) => textWidth(label, 9, false, 700) + 12;
+const pill = (x: number, y: number, label: string, color: string) =>
+  `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(pillWidth(label))}" height="${PILL_H}" rx="${rad(4)}" fill="${tint(color, 0.14)}" stroke="${color}" stroke-width="1"/>` +
+  text(x + 6, y + 11, label, { size: 9, weight: 700, fill: color });
 
 function tabTitle(d: Device): { title: string; width: number; svg: (x: number, y: number) => string } {
   const role = has(d.role) ? d.role : "";
   const nameW = textWidth(d.name, 15, false, 700);
   const roleW = role ? textWidth(` · ${role}`, 11) : 0;
+  // A device that is an upstream DNS server gets its pill in the tab, after the name.
+  const dns = dnsPill(d.ip);
+  const pillW = dns ? pillWidth(dns) + 8 : 0;
   return {
     title: d.name,
-    width: Math.max(80, nameW + roleW + 30),
+    width: Math.max(80, nameW + roleW + pillW + 30),
     svg: (x, y) =>
       text(x + 14, y + 19, d.name, { size: 15, weight: 700 }) +
-      (role ? text(x + 14 + nameW, y + 19, ` · ${role}`, { size: 11, fill: C.dim }) : ""),
+      (role ? text(x + 14 + nameW, y + 19, ` · ${role}`, { size: 11, fill: C.dim }) : "") +
+      (dns ? pill(x + 14 + nameW + roleW + 8, y + 7, dns, C.dns) : ""),
   };
 }
 
@@ -448,15 +511,27 @@ const portAnchors = new Map<string, { x: number; top: number; bottom: number }>(
 // Port labels are drawn above the links on a patch of the card's colour, so a
 // cable running into a port breaks around its labels instead of crossing them.
 const portLabels: string[] = [];
-function portLabel(cx: number, y: number, s: string, o: TextOpts): string {
+function portLabel(cx: number, y: number, s: string, o: TextOpts, bg = LABEL_BG): string {
   const size = o.size ?? 12;
   const w = textWidth(o.max ? fit(s, o.max, size, o.mono, o.weight) : s, size, o.mono, o.weight);
-  return `<rect x="${r1(cx - w / 2 - 3)}" y="${r1(y - size)}" width="${r1(w + 6)}" height="${r1(size + 4)}" fill="${LABEL_BG}"/>` +
+  return `<rect x="${r1(cx - w / 2 - 3)}" y="${r1(y - size)}" width="${r1(w + 6)}" height="${r1(size + 4)}" fill="${bg}"/>` +
     text(cx, y, s, { ...o, anchor: "middle" });
 }
 
 const portsWidth = (d: Device) => (d.ports?.length ?? 0) * PORT_STEP;
-const deviceCardWidth = (d: Device) => (d.ports?.length ? 74 + DETAILS_W + portsWidth(d) + 12 : 360);
+// Room for the details beside the icon on a card with ports: as wide as its
+// longest line needs, up to DETAILS_W, so a bare switch doesn't hog its row.
+function detailsWidth(d: Device): number {
+  const widths = [
+    has(d.model) ? textWidth(d.model, 13, false, 600) : 0,
+    (has(d.ip) ? textWidth(d.ip, 12, true) : 0) + (has(d.hostname) ? textWidth((has(d.ip) ? " · " : "") + d.hostname, 12, true) : 0),
+    has(d.os) ? textWidth(d.os, 11) : 0,
+    has(d.description) ? textWidth(d.description, 11) : 0,
+    textWidth("no details", 11),
+  ];
+  return Math.min(DETAILS_W, Math.max(80, Math.ceil(Math.max(...widths)) + 16));
+}
+const deviceCardWidth = (d: Device) => (d.ports?.length ? 74 + detailsWidth(d) + portsWidth(d) + 12 : 360);
 
 function portState(d: Device, p: Port): { color: string; fill: string; caption: string; planned: boolean } {
   const link = portUse.get(`${d.id}:${p.id}`);
@@ -478,6 +553,7 @@ function portState(d: Device, p: Port): { color: string; fill: string; caption: 
 
 function portRow(d: Device, b: Box): string {
   const ports = d.ports ?? [];
+  const bg = cardFill(d);
   if (!ports.length) return "";
   const bodyY = b.y + TAB_H;
   const top = bodyY + 26;
@@ -490,9 +566,9 @@ function portRow(d: Device, b: Box): string {
     const jack = `M${r1(px + 8)} ${r1(top + 9)} H${r1(px + 11)} V${r1(top + 6)} H${r1(px + 19)} V${r1(top + 9)} H${r1(px + 22)} V${r1(top + 18)} H${r1(px + 8)} Z`;
     const dim = (svg: string) => dimmed((st.planned && !isPlanned(d)) || isPlanned(d), svg);
     portLabels.push(dim(
-      (has(p.speed) ? portLabel(cx, top - 7, p.speed, { size: 10, mono: true, fill: C.dim }) : "") +
-      portLabel(cx, top + PORT_H + 14, has(p.name) ? p.name : p.id, { size: 10, fill: C.dim, max: PORT_STEP - 4 }) +
-      (st.caption ? portLabel(cx, top + PORT_H + 27, st.caption, { size: 10, weight: 600, fill: st.color, max: PORT_STEP - 2 }) : ""),
+      (has(p.speed) ? portLabel(cx, top - 7, p.speed, { size: 10, mono: true, fill: C.dim }, bg) : "") +
+      portLabel(cx, top + PORT_H + 14, has(p.name) ? p.name : p.id, { size: 10, fill: C.dim, max: PORT_STEP - 4 }, bg) +
+      (st.caption ? portLabel(cx, top + PORT_H + 27, st.caption, { size: 10, weight: 600, fill: st.color, max: PORT_STEP - 2 }, bg) : ""),
     ));
     const svg =
       `<rect x="${r1(px)}" y="${r1(top)}" width="${PORT_W}" height="${PORT_H}" rx="${rad(4)}" fill="${st.fill}" stroke="${st.color}" stroke-width="1.3"${st.planned ? ` stroke-dasharray="3 2"` : ""}/>` +
@@ -513,7 +589,7 @@ function deviceCard(d: Device, b: Box): string {
   const detailsW = d.ports?.length ? b.w - 90 - portsWidth(d) - 12 : b.w - 90;
   const details = detailLines(d, b.x + 74, bodyY + 28, detailsW);
   const svg =
-    tabCard(b, tabWidth(d, b.w), color, planned) +
+    tabCard(b, tabWidth(d, b.w), color, planned, cardFill(d)) +
     tab.svg(b.x, b.y) +
     icon([d.icon], `device "${d.id}"`, roleOf(d), b.x + 18, bodyY + 14, 42, color, d.name) +
     details.svg +
@@ -558,13 +634,6 @@ const guestHeight = (g: Guest) => {
   return GUEST_BASE_H + hostRowH(g) + (n > 1 ? n * SERVICE_ROW + 6 : 0);
 };
 
-// Small rounded label, e.g. the DNS marker on a guest. x/y = top-left.
-const PILL_H = 15;
-const pillWidth = (label: string) => textWidth(label, 9, false, 700) + 12;
-const pill = (x: number, y: number, label: string, color: string) =>
-  `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(pillWidth(label))}" height="${PILL_H}" rx="${rad(4)}" fill="${tint(color, 0.14)}" stroke="${color}" stroke-width="1"/>` +
-  text(x + 6, y + 11, label, { size: 9, weight: 700, fill: color });
-
 // parentPlanned: the server is already dimmed, so don't dim the guest a second time.
 function guestCard(g: Guest, b: Box, parentPlanned: boolean): string {
   const planned = isPlanned(g) && !parentPlanned;
@@ -592,13 +661,13 @@ function guestCard(g: Guest, b: Box, parentPlanned: boolean): string {
   const rightW = ports.length ? portLineW(0, true) + 6 : 0;
   const parts: string[] = [roundRect(b, C.cardInner, C.border, 8, planned, 1)];
   parts.push(icon([g.icon, ...services.map((s) => s.icon)], `guest "${g.id}"`, kind, b.x + 12, b.y + 14, GUEST_ICON, GUEST_COLOR[kind] ?? C.dim, g.name));
-  const dnsNets = has(g.ip) ? dnsFor.get(g.ip.trim()) ?? [] : [];
-  const pillW = dnsNets.length ? pillWidth("DNS") + 8 : 0;
+  const dns = dnsPill(g.ip);
+  const pillW = dns ? pillWidth(dns) + 8 : 0;
   const nameMax = textW - rightW - 8 - pillW;
   parts.push(text(textX, b.y + 24, g.name, { size: 13, weight: 600, max: nameMax }));
-  if (dnsNets.length) {
+  if (dns) {
     const nameW = Math.min(textWidth(g.name, 13, false, 600), nameMax);
-    parts.push(pill(textX + nameW + 8, b.y + 13, "DNS", C.dns));
+    parts.push(pill(textX + nameW + 8, b.y + 13, dns, C.dns));
   }
 
   const sub = has(g.description) ? g.description
@@ -754,24 +823,171 @@ function layoutServer(d: Device, x: number, y: number, w: number) {
   return { h, render };
 }
 
+// ---------------------------------------------------------------- WiFi mesh
+
+// Access points sit together in one "WiFi mesh" panel beside the switch: one
+// compact tile each, with gaps wide enough for a wireless link and its label.
+const MESH_PAD = 14, MESH_GAP = 32, MESH_TILE_W = 176, MESH_ICON = 30;
+const MESH_VGAP = 50; // between the hub and its satellites, room for the links' labels
+const isAp = (d: Device) => roleOf(d) === "access-point";
+// With a hub, the mesh is a little tree: the hub alone on top, its satellites
+// in a row below it. Without one, all units share a row.
+const meshCols = (aps: Device[]) => (meshOrder(aps).hub ? Math.max(1, aps.length - 1) : aps.length);
+const meshWidth = (aps: Device[]) => 2 * MESH_PAD + meshCols(aps) * MESH_TILE_W + (meshCols(aps) - 1) * MESH_GAP;
+
+// The hub is the unit cabled to the rest of the network (the main Deco), if
+// it has wireless links to the others; it goes on top with its satellites
+// below, the rest alternating left and right of the middle. Without one,
+// the units stay in JSON order in a single row.
+function meshOrder(aps: Device[]): { order: Device[]; hub?: Device } {
+  const ids = new Set(aps.map((d) => d.id));
+  const meshed = (d: Device) => validLinks.some((l) => isWireless(l) && ids.has(l.from!) && ids.has(l.to!) && (l.from === d.id || l.to === d.id));
+  const wired = (d: Device) => validLinks.some((l) => !isWireless(l) && (l.from === d.id ? !ids.has(l.to!) : l.to === d.id && !ids.has(l.from!)));
+  const hub = aps.find((d) => wired(d) && meshed(d));
+  if (!hub) return { order: aps };
+  const out = [hub];
+  aps.filter((d) => d !== hub).forEach((d, i) => (i % 2 === 0 ? out.unshift(d) : out.push(d)));
+  return { order: out, hub };
+}
+
+// Word-wraps s into at most `lines` lines; the last one is cut short with "…".
+function wrap(s: string, max: number, size: number, lines = 2): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const word of s.trim().split(/\s+/)) {
+    const next = cur ? `${cur} ${word}` : word;
+    if (!cur || textWidth(next, size) <= max) cur = next;
+    else { out.push(cur); cur = word; }
+  }
+  if (cur) out.push(cur);
+  if (out.length > lines) out.splice(lines - 1, out.length, fit(out.slice(lines - 1).join(" "), max, size));
+  return out;
+}
+
+// One access point: icon, name (+ DNS pill) and model, then IP, hostname and
+// the description (e.g. "Access point mode") as a small dim line. With h unset
+// it only measures, so icon warnings aren't raised twice.
+function meshTile(d: Device, x: number, y: number, w: number, h?: number): { svg: string; h: number } {
+  const color = roleColor(d);
+  const tx = x + 12 + MESH_ICON + 9, tw = x + w - 12 - tx, fw = w - 24;
+  const dns = dnsPill(d.ip);
+  const nameMax = tw - (dns ? pillWidth(dns) + 6 : 0);
+  const nameY = y + (has(d.model) ? 25 : 32);
+  const parts: string[] = [
+    text(tx, nameY, d.name, { size: 12, weight: 600, max: nameMax }),
+    dns ? pill(tx + Math.min(textWidth(d.name, 12, false, 600), nameMax) + 6, nameY - 11, dns, C.dns) : "",
+    has(d.model) ? text(tx, y + 39, d.model, { size: 10.5, fill: C.dim, max: tw }) : "",
+  ];
+  let cy = y + 12 + MESH_ICON + 18;
+  if (has(d.ip)) { parts.push(text(x + 12, cy, d.ip, { size: 11, mono: true, fill: ipColor(d.ip), max: fw })); cy += 15; }
+  if (has(d.hostname)) { parts.push(text(x + 12, cy, d.hostname, { size: 11, mono: true, fill: C.host, max: fw })); cy += 15; }
+  if (has(d.description)) for (const line of wrap(d.description, fw, 10)) { parts.push(text(x + 12, cy + 1, line, { size: 10, fill: C.dim })); cy += 13; }
+  const need = Math.max(12 + MESH_ICON + 12, cy - y - 1);
+  if (h === undefined) return { svg: "", h: need };
+  const planned = isPlanned(d);
+  const svg = roundRect({ x, y, w, h }, C.cardInner, C.border, 8, planned, 1) +
+    icon([d.icon], `device "${d.id}"`, roleOf(d), x + 12, y + 12, MESH_ICON, color, d.name) + parts.join("");
+  return { svg: dimmed(planned, svg), h };
+}
+
+// Lays out the mesh panel at x/y; registers each tile's box for the links.
+function layoutMesh(aps: Device[], x: number, y: number, w: number) {
+  const { order, hub } = meshOrder(aps);
+  const sats = order.filter((d) => d !== hub);
+  const cols = meshCols(aps);
+  const tileW = (w - 2 * MESH_PAD - (cols - 1) * MESH_GAP) / cols;
+  const tileH = Math.max(...order.map((d) => meshTile(d, 0, 0, tileW).h));
+  // Angled name tab like a device card ("Fritz!Box · router"): the product
+  // line the units share, then the role, e.g. "TP-Link Deco · WiFi mesh".
+  // The product line is the models' common leading words, less model numbers
+  // ("TP-Link Deco X20" → "TP-Link Deco"); without one it's just "WiFi mesh".
+  const models = aps.map((d) => (has(d.model) ? d.model.trim().split(/\s+/) : []));
+  const common = models[0].filter((w, i) => models.every((m) => m.slice(0, i + 1).join(" ") === models[0].slice(0, i + 1).join(" ")));
+  while (common.length && /\d/.test(common[common.length - 1])) common.pop();
+  const [name, sub] = common.length ? [common.join(" "), " · WiFi mesh"] : ["WiFi mesh", ""];
+  const nameW = textWidth(name, 15, false, 700);
+  const tabW = Math.min(nameW + (sub ? textWidth(sub, 11) : 0) + 30, w - 30);
+  // The hub (the unit the wireless links meet) is centred on top, its
+  // satellites spread in a row below; without a hub, one row.
+  const top = y + TAB_H + MESH_PAD;
+  const satTop = hub ? top + tileH + MESH_VGAP : top;
+  const satRowW = sats.length * tileW + (sats.length - 1) * MESH_GAP;
+  const tiles = [
+    ...(hub ? [{ d: hub, box: { x: x + (w - tileW) / 2, y: top, w: tileW, h: tileH, row: y } }] : []),
+    ...sats.map((d, i) => ({ d, box: { x: x + (w - satRowW) / 2 + i * (tileW + MESH_GAP), y: satTop, w: tileW, h: tileH, row: y } })),
+  ];
+  for (const t of tiles) boxes.set(t.d.id, t.box);
+  const fill = C.meshCard;
+  // Outline in the access points' own (neutral) colour: red is kept for WAN and DNS.
+  const stroke = roleColor(aps[0]);
+  const render = (h: number) =>
+    tabCard({ x, y, w, h }, tabW, stroke, false, fill).replace(`stroke="${stroke}"`, `stroke="${stroke}" stroke-opacity="0.6"`) +
+    text(x + 14, y + 19, name, { size: 15, weight: 700 }) +
+    (sub ? text(x + 14 + nameW, y + 19, sub, { size: 11, fill: C.dim }) : "") +
+    tiles.map((t) => meshTile(t.d, t.box.x, t.box.y, t.box.w, t.box.h).svg).join("");
+  return { h: satTop - y + tileH + MESH_PAD, render, fill };
+}
+
 // ---------------------------------------------------------------- top panels
+
+// DNS path of each network, in its own panel under Networks: one labelled
+// line per step. The middle column names the server (the device or guest
+// with that IP, or a well-known public resolver), upstreams that are drawn
+// as a tile led by their pill; the IP sits right-aligned at the edge. With several networks, each
+// gets its name.
+//   DHCP hands out           Fritz!Box     192.168.178.1
+//   forwards to      [DNS 1] Pi-hole      192.168.178.73
+//   falls back to            Quad9               9.9.9.9   (no tile, no pill)
+//   if all fail              public DNS
+function dnsPanel(x: number, y: number, w: number): { svg: string; h: number } {
+  const withDns = netInfo.filter(({ net }) => dnsOf(net).length + upstreamOf(net).length > 0 || has(net.dnsFallback));
+  if (!withDns.length) return { svg: "", h: 0 };
+  const out: string[] = [text(x + 16, y + 28, "DNS", { size: 15, weight: 600 })];
+  const DNS_ROW = 20;
+  const right = x + w - 16;
+  let ry = y + 40;
+  for (const { net, color } of withDns) {
+    if (netInfo.length > 1) { out.push(sectionLabel(x + 16, ry + 12, net.name, color)); ry += 18; }
+    const dns = dnsOf(net), up = upstreamOf(net);
+    const fallback = has(net.dnsFallback) ? net.dnsFallback.trim() : "";
+    const steps: { label: string; pill: string; ip: string; name: string }[] = [
+      ...dns.map((ip, i) => ({ label: i ? "" : "DHCP hands out", pill: "", ip, name: ipName(ip) })),
+      // The pill only where it also appears on a tile, so it points somewhere.
+      ...up.map((ip, i) => ({ label: i ? "falls back to" : "forwards to", pill: ownerName(ip) ? `DNS ${i + 1}` : "", ip, name: ipName(ip) })),
+      ...(fallback ? [{ label: "if all fail", pill: "", ip: "", name: parseIp(fallback) === null ? `${fallback} DNS` : fallback }] : []),
+    ];
+    const nameX = x + 16 + Math.max(...steps.map((st) => textWidth(st.label, 10))) + 12;
+    steps.forEach((st, i) => {
+      const by = ry + 14 + i * DNS_ROW;
+      if (st.label) out.push(text(x + 16, by, st.label, { size: 10, fill: C.dim }));
+      let nx = nameX;
+      if (st.pill) { out.push(pill(nx, by - 11, st.pill, C.dns)); nx += pillWidth(st.pill) + 6; }
+      const ipW = st.ip ? textWidth(st.ip, 10, true) + 10 : 0;
+      out.push(text(nx, by, st.name || st.ip, { size: 10.5, weight: 500, fill: C.text, max: right - ipW - nx }));
+      if (st.ip && st.name) {
+        const n = networkOf(st.ip);
+        out.push(text(right, by, st.ip, { size: 10, mono: true, fill: n ? n.color : C.host, anchor: "end" }));
+      }
+    });
+    ry += steps.length * DNS_ROW + 8;
+  }
+  const h = ry - y + 6;
+  return { svg: roundRect({ x, y, w, h }, C.card, C.border, 10) + out.join(""), h };
+}
 
 function networksPanel(x: number, y: number, w: number): { svg: string; h: number } {
   if (!netInfo.length) return { svg: "", h: 0 };
   const out: string[] = [text(x + 16, y + 28, "Networks", { size: 15, weight: 600 })];
   let ry = y + 42;
   for (const { net, color } of netInfo) {
-    const dns = dnsOf(net);
-    const rh = has(net.domain) || has(net.description) || dns.length ? 44 : 32;
+    const sub = [net.domain, net.description].filter(has).join(" · ");
+    const room = w - 50;
+    const rh = sub ? 44 : 32;
     out.push(roundRect({ x: x + 12, y: ry, w: w - 24, h: rh }, tint(color, 0.07), C.border, 6, false, 1));
     out.push(`<rect x="${x + 12}" y="${ry}" width="3" height="${rh}" rx="${rad(1.5)}" fill="${color}"/>`);
     out.push(text(x + 26, ry + 20, net.name, { size: 13, weight: 600, fill: color, max: w / 2 - 30 }));
     if (has(net.cidr)) out.push(text(x + w - 24, ry + 20, net.cidr, { size: 12, mono: true, anchor: "end" }));
-    const dnsLabel = dns.length ? `DNS ${dns.join(", ")}` : "";
-    const dnsW = dnsLabel ? textWidth(dnsLabel, 10, true) + 12 : 0;
-    if (dnsLabel) out.push(text(x + w - 24, ry + 35, dnsLabel, { size: 10, mono: true, fill: C.dim, anchor: "end", max: w - 50 }));
-    const sub = [net.domain, net.description].filter(has).join(" · ");
-    if (sub) out.push(text(x + 26, ry + 35, sub, { size: 10, mono: has(net.domain) && !has(net.description), fill: C.dim, max: w - 50 - dnsW }));
+    if (sub) out.push(text(x + 26, ry + 35, sub, { size: 10, mono: has(net.domain) && !has(net.description), fill: C.dim, max: room }));
     ry += rh + 8;
   }
   const h = ry - y + 6;
@@ -781,13 +997,15 @@ function networksPanel(x: number, y: number, w: number): { svg: string; h: numbe
 function legendPanel(x: number, y: number, w: number): { svg: string; h: number } {
   const rows: [string, string][] = [
     // One row per network that has a link on it, in that network's colour.
-    ...netInfo.filter((n) => validLinks.some((l) => !isWanLink(l) && linkNet(l) === n))
+    ...netInfo.filter((n) => validLinks.some((l) => !isWanLink(l) && !isWireless(l) && linkNet(l) === n))
       .map((n): [string, string] => [`<line x1="0" y1="0" x2="34" y2="0" stroke="${n.color}" stroke-width="2"/>`, `${n.net.name} link`]),
-    ...(validLinks.some((l) => !isWanLink(l) && !linkNet(l)) ? [[`<line x1="0" y1="0" x2="34" y2="0" stroke="${C.lan}" stroke-width="2"/>`, "link"] as [string, string]] : []),
+    ...(validLinks.some((l) => !isWanLink(l) && !isWireless(l) && !linkNet(l)) ? [[`<line x1="0" y1="0" x2="34" y2="0" stroke="${C.lan}" stroke-width="2"/>`, "link"] as [string, string]] : []),
     [`<line x1="0" y1="0" x2="34" y2="0" stroke="${C.wan}" stroke-width="2"/>`, "WAN link"],
   ];
-  const dnsGuest = devices.some((d) => (d.guests ?? []).some((gu) => has(gu.ip) && dnsFor.has(gu.ip.trim())));
-  if (dnsGuest) rows.push([`<g transform="translate(${(34 - pillWidth("DNS")) / 2} ${-PILL_H / 2})">${pill(0, 0, "DNS", C.dns)}</g>`, "DNS server for the network"]);
+  const wireless = validLinks.find(isWireless);
+  if (wireless) rows.push([`<line x1="1" y1="0" x2="34" y2="0" stroke="${linkColor(wireless)}" ${WIRELESS_DASH}/>`, "wireless link"]);
+  const dnsServer = devices.some((d) => dnsPill(d.ip) || (d.guests ?? []).some((gu) => dnsPill(gu.ip)));
+  if (dnsServer) rows.push([`<g transform="translate(${(34 - pillWidth("DNS 1")) / 2} ${-PILL_H / 2})">${pill(0, 0, "DNS 1", C.dns)}</g>`, "DNS server (forwarding order)"]);
   // Port rows only when some device lists ports in that state.
   const portSym = (color: string, fill: string) => `<rect x="9" y="-8" width="16" height="14" rx="${rad(3)}" fill="${fill}" stroke="${color}" stroke-width="1.2"/>`;
   const allPorts = devices.flatMap((d) => (d.ports ?? []).map((p) => ({ d, p })));
@@ -808,11 +1026,13 @@ function legendPanel(x: number, y: number, w: number): { svg: string; h: number 
 const TIERS = ["internet", "router", "switch", "other"];
 const tierOf = (d: Device) => {
   const r = roleOf(d);
+  if (r === "access-point") return "switch"; // the mesh shares the switch's row
   return r === "server" ? "server" : TIERS.includes(r) ? r : "other";
 };
 
 const body: string[] = [];
 const boxes = new Map<string, Box>(); // device id -> box used for link anchors
+const meshFill = new Map<number, string>(); // row y -> its mesh panel's fill
 
 const title = has(lab.meta?.title) ? lab.meta.title : "Homelab";
 body.push(text(M, 66, title, { size: 34, weight: 700 }));
@@ -820,15 +1040,18 @@ body.push(text(M, 66, title, { size: 34, weight: 700 }));
 let y = 104;
 
 // Row 1: networks (left), internet (centre), legend (right).
+// Left column: networks, then the DNS path under them.
 const nets = networksPanel(M, y, 320);
+const dnsBox = dnsPanel(M, y + (nets.h ? nets.h + 16 : 0), 320);
+const leftH = nets.h + (dnsBox.h ? (nets.h ? 16 : 0) + dnsBox.h : 0);
 const legend = legendPanel(W - M - 260, y, 260);
-body.push(nets.svg, legend.svg);
+body.push(nets.svg, dnsBox.svg, legend.svg);
 // Clouds are drawn after the device tiers (below), once the port they plug
 // into has a position, so each can sit centred above it.
 const internet = devices.filter((d) => tierOf(d) === "internet");
 const CLOUD_H = 130, CLOUD_HALF_W = 128;
 const cloudTop = y;
-y += Math.max(nets.h, legend.h, internet.length ? CLOUD_H : 0);
+y += Math.max(leftH, legend.h, internet.length ? CLOUD_H : 0);
 
 // Device tiers: router, switch, other.
 for (const tier of TIERS.slice(1)) {
@@ -836,18 +1059,53 @@ for (const tier of TIERS.slice(1)) {
   if (!tierDevices.length) continue;
   y += TIER_GAP;
   const gap = 40;
-  const wanted = tierDevices.map(deviceCardWidth);
-  const fit = Math.min(1, (W - 2 * M - gap * (tierDevices.length - 1)) / wanted.reduce((a, b) => a + b, 0));
-  const widths = wanted.map((w) => w * fit);
-  const totalW = widths.reduce((a, b) => a + b, 0) + (tierDevices.length - 1) * gap;
-  const h = Math.max(...tierDevices.map((d, i) => measureDeviceCard(d, widths[i])));
-  let x = (W - totalW) / 2;
-  tierDevices.forEach((d, i) => {
-    const b = { x, y, w: widths[i], h };
-    boxes.set(d.id, { ...b, tab: tabWidth(d, b.w) });
-    body.push(deviceCard(d, b));
-    x += widths[i] + gap;
+  // A row item is a device card, or the access points together as one mesh
+  // panel, placed where the first of them comes in the JSON.
+  const aps = tierDevices.filter(isAp);
+  let items = tierDevices.filter((d) => !isAp(d) || d === aps[0]).map((d) => (isAp(d) ? aps : [d]));
+  // Order the row by the x of the port (or card) each item hangs from, so the
+  // links from the tier above don't cross. JSON order unless every item has one.
+  const upX = (devs: Device[]) => {
+    const ids = new Set(devs.map((d) => d.id));
+    for (const l of validLinks) {
+      const [mine, other, port] = ids.has(l.to!) ? [l.to!, l.from!, l.fromPort] : [l.from!, l.to!, l.toPort];
+      const ob = boxes.get(other);
+      if (!ids.has(mine) || ids.has(other) || !ob) continue;
+      return (has(port) ? portAnchors.get(`${other}:${port}`)?.x : undefined) ?? ob.x + ob.w / 2;
+    }
+    return undefined;
+  };
+  const keys = items.map(upX);
+  if (keys.every((k) => k !== undefined)) items = items.map((it, i) => ({ it, k: keys[i]! })).sort((a, b) => a.k - b.k).map((o) => o.it);
+  const wanted = items.map((it) => (isAp(it[0]) ? meshWidth(it) : deviceCardWidth(it[0])));
+  // Too wide: the mesh panel gives up room first (its tiles wrap and clip
+  // well), down to 140px tiles; only then is everything scaled.
+  const room = W - 2 * M - gap * (items.length - 1);
+  const over = wanted.reduce((a, b) => a + b, 0) - room;
+  items.forEach((it, i) => {
+    if (over > 0 && isAp(it[0])) wanted[i] = Math.max(wanted[i] - over, meshWidth(it) - meshCols(it) * (MESH_TILE_W - 140));
   });
+  const fit = Math.min(1, room / wanted.reduce((a, b) => a + b, 0));
+  const widths = wanted.map((w) => w * fit);
+  const totalW = widths.reduce((a, b) => a + b, 0) + (items.length - 1) * gap;
+  let x = (W - totalW) / 2;
+  type Placed = { mesh: ReturnType<typeof layoutMesh> } | { d: Device; x: number; w: number };
+  const placed = items.map((it, i): Placed => {
+    const px = x;
+    x += widths[i] + gap;
+    return isAp(it[0]) ? { mesh: layoutMesh(it, px, y, widths[i]) } : { d: it[0], x: px, w: widths[i] };
+  });
+  const h = Math.max(...placed.map((p) => ("mesh" in p ? p.mesh.h : measureDeviceCard(p.d, p.w))));
+  for (const p of placed) {
+    if ("mesh" in p) { body.push(p.mesh.render(p.mesh.h)); meshFill.set(y, p.mesh.fill); continue; }
+    // Cards share the row's height, unless a taller mesh sets it: then they
+    // keep their own and sit at the bottom of the row, so the link down to
+    // the servers stays short; the cable from above runs beside the mesh.
+    const cardsH = Math.max(...placed.filter((q) => !("mesh" in q)).map((q) => measureDeviceCard((q as { d: Device }).d, (q as { w: number }).w)));
+    const b = { x: p.x, y: y + h - Math.min(h, cardsH), w: p.w, h: Math.min(h, cardsH) };
+    boxes.set(p.d.id, { ...b, tab: tabWidth(p.d, b.w) });
+    body.push(deviceCard(p.d, b));
+  }
   y += h;
 }
 
@@ -893,10 +1151,13 @@ const H = Math.ceil(y + 48);
 const anchorBox = (id: string) => boxes.get(id) ?? boxes.get(guestOwner.get(id)?.id ?? "");
 interface Routed { l: Link; up: Box; down: Box; upId: string; downId: string }
 const routed: Routed[] = [];
+// Wireless links between tiles on the same row (the mesh) run sideways instead.
+const sideways: { l: Link; a: Box; b: Box }[] = [];
 for (const l of validLinks) {
   const a = anchorBox(l.from!), b = anchorBox(l.to!);
   if (!a || !b) continue;
   if (a === b) { warn(`link ${l.from} → ${l.to}: both ends are drawn in the same card, skipped`); continue; }
+  if (isWireless(l) && a.row !== undefined && a.row === b.row) { sideways.push({ l, a, b }); continue; }
   const [up, down, upId, downId] = a.y <= b.y ? [a, b, l.from!, l.to!] : [b, a, l.to!, l.from!];
   routed.push({ l, up, down, upId, downId });
 }
@@ -947,8 +1208,9 @@ for (const r of routed) {
   if (!downPort && upPort && linksOn(r.down, "down") === 1 && spans(r.down, x1)) x2 = x1;
   const y1 = upPort?.bottom ?? r.up.y + r.up.h;
   const y2 = downPort?.top ?? topAt(r.down, x2);
-  const ym = r1(r.down.y - TIER_GAP / 2);
-  const between = allBoxes.filter((b) => b.y >= r.up.y + r.up.h && b.y + b.h <= r.down.y);
+  const ym = r1((r.down.row ?? r.down.y) - TIER_GAP / 2);
+  // Mesh tiles (boxes with a row) belong to their row, so they never sit "between".
+  const between = allBoxes.filter((b) => b.row === undefined && b.y >= r.up.y + r.up.h && b.y + b.h <= r.down.y);
   let d: string;
   if (between.length) {
     const i = lanes++;
@@ -957,14 +1219,50 @@ for (const r of routed) {
   } else {
     d = x1 === x2 ? `M${r1(x1)} ${r1(y1)} V${r1(y2)}` : `M${r1(x1)} ${r1(y1)} V${ym} H${r1(x2)} V${r1(y2)}`;
   }
-  linkSvg.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2"${planned ? ` stroke-dasharray="5 5" opacity="0.5"` : ""}/>`);
+  const wireless = isWireless(r.l);
+  const style = wireless ? WIRELESS_DASH : `stroke-width="2"${planned ? ` stroke-dasharray="5 5"` : ""}`;
+  linkSvg.push(`<path d="${d}" fill="none" stroke="${color}" ${style}${planned ? ` opacity="0.5"` : ""}/>`);
   for (const [px, py, port] of [[x1, y1, upPort], [x2, y2, downPort]] as const) {
-    if (port) continue; // the port glyph is the connector
+    if (port || wireless) continue; // the port glyph is the connector; radio has none
     portSvg.push(`<rect x="${r1(px - 5)}" y="${r1(py - 3)}" width="10" height="6" rx="${rad(1.5)}" fill="${C.bg}" stroke="${color}" stroke-width="1.2"${planned ? ` opacity="0.5"` : ""}/>`);
   }
   const guest = guestOwner.get(r.downId)?.guests?.find((g) => g.id === r.downId);
   const label = [r.l.label, r.l.cable, r.l.speed, guest ? `→ ${guest.name}` : null].filter(has).join(" · ");
   if (label) linkSvg.push(text(x2 + 9, ym + 22, label, { size: 10, mono: true, fill: wan ? C.wan : C.dim }));
+}
+
+// Wireless links inside a mesh card.
+// Hub → satellite links branch down like the rest of the diagram: one trunk
+// out of the hub's bottom, across, and down into each satellite's top, with
+// the label under the crossing.
+for (const { l, a, b } of sideways) {
+  const color = linkColor(l);
+  const planned = isPlanned(l);
+  const label = [l.label, l.cable, l.speed].filter(has).join(" · ");
+  const draw = (d: string) => linkSvg.push(`<path d="${d}" fill="none" stroke="${color}" ${WIRELESS_DASH}${planned ? ` opacity="0.5"` : ""}/>`);
+  if (a.y !== b.y) {
+    const [up, down] = a.y < b.y ? [a, b] : [b, a];
+    const x1 = cx(up), x2 = cx(down); // one trunk out of the hub, branching to each satellite
+    const ym = r1((up.y + up.h + down.y) / 2 - 6);
+    draw(x1 === x2 ? `M${r1(x1)} ${r1(up.y + up.h)} V${r1(down.y)}` : `M${r1(x1)} ${r1(up.y + up.h)} V${ym} H${r1(x2)} V${r1(down.y)}`);
+    if (label) linkSvg.push(x1 === x2
+      ? text(x2 + 8, ym + 15, label, { size: 10, mono: true, fill: C.dim })
+      : text((x1 + x2) / 2, ym + 15, label, { size: 10, mono: true, fill: C.dim, anchor: "middle" }));
+    continue;
+  }
+  // Units side by side (no hub): straight across the gap between neighbours,
+  // label under it; tiles further apart are joined under the row.
+  const [L, R] = a.x < b.x ? [a, b] : [b, a];
+  const nextTo = !allBoxes.some((o) => o.row === L.row && o.y === L.y && o.x > L.x && o.x < R.x);
+  if (nextTo) {
+    const yl = r1(L.y + 32);
+    draw(`M${r1(L.x + L.w)} ${yl} H${r1(R.x)}`);
+    if (label) linkSvg.push(text((L.x + L.w + R.x) / 2, yl + 15, label, { size: 10, mono: true, fill: C.dim, anchor: "middle" }));
+  } else {
+    const yb = r1(L.y + L.h + 7);
+    draw(`M${r1(cx(L))} ${r1(L.y + L.h)} V${yb} H${r1(cx(R))} V${r1(R.y + R.h)}`);
+    if (label) linkSvg.push(portLabel((cx(L) + cx(R)) / 2, yb + 3.5, label, { size: 10, mono: true, fill: C.dim }, meshFill.get(L.row!) ?? LABEL_BG));
+  }
 }
 
 // ---------------------------------------------------------------- output

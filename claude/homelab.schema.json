@@ -138,6 +138,7 @@
           "minLength": 1
         },
         "role": {
+          "description": "internet, router, switch, access-point, server, …; access points share the switch's row in a WiFi mesh panel.",
           "$ref": "#/definitions/optString"
         },
         "model": {
@@ -156,6 +157,7 @@
           "$ref": "#/definitions/optString"
         },
         "description": {
+          "description": "Short note drawn as a small dim line under the model/IP (e.g. \"Access point mode\").",
           "$ref": "#/definitions/optString"
         },
         "icon": {
@@ -219,7 +221,7 @@
           "$ref": "#/definitions/optString"
         },
         "dns": {
-          "description": "DNS server IP(s) handed to clients on this network (e.g. by DHCP). A guest with one of these IPs gets a DNS pill.",
+          "description": "DNS server IP(s) that DHCP hands to clients on this network. Shown in the Networks panel only (no pill).",
           "oneOf": [
             {
               "type": [
@@ -235,6 +237,28 @@
               }
             }
           ]
+        },
+        "dnsUpstream": {
+          "description": "Servers the `dns` server forwards to, in order (preferred first). Each device or guest with one of these IPs gets a pill numbered by position (DNS 1, DNS 2, …).",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "dnsFallback": {
+          "description": "What the `dns` server falls back to when the upstream servers fail (e.g. \"public\"); shown at the end of the DNS chain.",
+          "$ref": "#/definitions/optString"
         },
         "color": {
           "$ref": "#/definitions/optString"
@@ -260,6 +284,7 @@
           "$ref": "#/definitions/optString"
         },
         "type": {
+          "description": "\"wan\" for the uplink (red), \"wireless\" for a radio link such as a mesh backhaul (dotted, no ports); anything else is a cable.",
           "$ref": "#/definitions/optString"
         },
         "cable": {
