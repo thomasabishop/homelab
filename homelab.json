@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Homelab",
-    "updated": "2026-12-03 19:35"
+    "updated": "2026-12-03 19:39"
   },
 
   "networks": [
@@ -39,7 +39,7 @@
       "ip": "192.168.178.1",
       "hostname": "fritzbox.home.arpa",
       "icon": "fritz_logo",
-      "description": "Router, DHCP server and DNS forwarder",
+      "description": "Router, DHCP, DNS forwarder and WireGuard server",
       "ports": [
         {
           "id": "lan1",
