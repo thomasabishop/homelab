@@ -49,9 +49,12 @@ export interface Device {
 }
 // dns: what DHCP hands out; dnsUpstream: where that server forwards, in order;
 // dnsFallback: what it falls back to when those fail (e.g. "public").
+// type "vpn": a VPN into the lab, served by the `gateway` device; `routes` are
+// the address ranges its clients send through it; `tunnel` is "split" or "full".
 interface Network {
   id: string; name: string; cidr?: Opt<string>; domain?: Opt<string>; dns?: Opt<string | string[]>;
   dnsUpstream?: Opt<string | string[]>; dnsFallback?: Opt<string>; color?: Opt<string>; description?: Opt<string>;
+  type?: Opt<string>; gateway?: Opt<string>; routes?: Opt<string | string[]>; tunnel?: Opt<string>;
 }
 export interface Link {
   from?: Opt<string>; to?: Opt<string>; fromPort?: Opt<string>; toPort?: Opt<string>;
@@ -85,6 +88,7 @@ const C = {
   lan: "#bdbdbd",
   wan: "#ff5a4e",
   dns: "#ff5a4e", // DNS pill: red so it stands out
+  vpn: "#3fb950", // VPN tunnel, its pill and its Networks row
   cloudFill: "#141414",
   cloudStroke: "#333333",
   section: "#7d7d7d",
@@ -92,6 +96,7 @@ const C = {
 const ROLE_COLOR: Record<string, string> = {
   internet: "#9a9a9a", router: "#ff5a4e", switch: "#8a8a8a", server: "#5e5e5e",
   "access-point": "#a8a29e", // warm stone grey: neutral, but apart from the switch and server greys
+  remote: "#8a8a8a", // VPN clients away from home
 };
 const GUEST_COLOR: Record<string, string> = { lxc: "#d9822b", vm: "#4f9cf9" };
 const NET_PALETTE = ["#4f9cf9", "#e5a54b", "#a371f7", "#3fb950", "#e5534b", "#39c5cf"];
@@ -230,9 +235,20 @@ for (const d of devices) {
 const netInfo = networks.map((n, i) => {
   const parsed = has(n.cidr) ? parseCidr(n.cidr) : null;
   if (has(n.cidr) && !parsed) warn(`network "${n.id}" has invalid CIDR "${n.cidr}"`);
-  return { net: n, parsed, color: has(n.color) ? n.color : NET_PALETTE[i % NET_PALETTE.length] };
+  const vpn = (n.type ?? "").toLowerCase() === "vpn";
+  return { net: n, parsed, vpn, color: has(n.color) ? n.color : vpn ? C.vpn : NET_PALETTE[i % NET_PALETTE.length] };
 });
 const netById = new Map(netInfo.map((n) => [n.net.id, n]));
+// VPNs: the gateway must be a device, and the routes valid CIDRs.
+const vpnNets = netInfo.filter((n) => n.vpn);
+const routesOf = (n: Network) => (Array.isArray(n.routes) ? n.routes : [n.routes]).filter(has).map((r) => r.trim());
+for (const { net } of vpnNets) {
+  if (!has(net.gateway)) warn(`network "${net.id}": a VPN needs a "gateway" device`);
+  else if (!deviceById.has(net.gateway)) warn(`network "${net.id}": gateway "${net.gateway}" is not a device`);
+  for (const r of routesOf(net)) if (!parseCidr(r)) warn(`network "${net.id}": route "${r}" is not a valid CIDR`);
+}
+// The VPN a device serves, if any.
+const vpnServedBy = (id: string) => vpnNets.find((n) => n.net.gateway === id);
 type NetInfo = (typeof netInfo)[number];
 function networkOf(ip: Opt<string>) {
   const v = has(ip) ? parseIp(ip) : null;
@@ -263,8 +279,7 @@ const ipColor = (ip: string) => networkOf(ip)?.color ?? NET_PALETTE[0];
   }
 }
 
-// DNS: `dns` is what each network's DHCP hands out (shown only in the Networks
-// panel); `dnsUpstream` is where that server forwards, in order, and those
+// DNS: `dns` is what each network's DHCP hands out; `dnsUpstream` is where that server forwards, in order, and those
 // servers get a numbered pill ("DNS 1", "DNS 2", …). IPs inside the network
 // must belong to a device or guest; outside ones (e.g. 9.9.9.9) are fine.
 const ipList = (v: Opt<string | string[]>): string[] => (Array.isArray(v) ? v : [v]).filter(has).map((ip) => ip.trim());
@@ -287,25 +302,6 @@ const dnsRank = new Map<string, number>(); // upstream IP -> its 1-based forward
 }
 // The pill for a device or guest that is an upstream DNS server, else "".
 const dnsPill = (ip: Opt<string>) => (has(ip) && dnsRank.has(ip.trim()) ? `DNS ${dnsRank.get(ip.trim())}` : "");
-// Well-known public resolvers, so an upstream like 9.9.9.9 can be named in
-// the Networks panel. Anything else is named after the device or guest with
-// that IP, or left unnamed.
-const PUBLIC_DNS: Record<string, string> = {
-  "9.9.9.9": "Quad9", "149.112.112.112": "Quad9",
-  "1.1.1.1": "Cloudflare", "1.0.0.1": "Cloudflare",
-  "8.8.8.8": "Google", "8.8.4.4": "Google",
-  "208.67.222.222": "OpenDNS", "208.67.220.220": "OpenDNS",
-};
-// Name of the device or guest with this IP, else "".
-function ownerName(ip: string): string {
-  for (const d of devices) {
-    if (d.ip?.trim() === ip) return d.name;
-    const g = (d.guests ?? []).find((gu) => gu.ip?.trim() === ip);
-    if (g) return g.name;
-  }
-  return "";
-}
-const ipName = (ip: string) => ownerName(ip) || (PUBLIC_DNS[ip] ?? "");
 
 // A link takes the colour of the network its ends sit on (WAN links are red).
 const ipOfId = (id: string) => deviceById.get(id)?.ip ?? guestOwner.get(id)?.guests?.find((g) => g.id === id)?.ip;
@@ -314,8 +310,16 @@ const isWanLink = (l: Link) => (l.type ?? "").toLowerCase() === "wan";
 const isWireless = (l: Link) => (l.type ?? "").toLowerCase() === "wireless";
 // Thin round dots: unlike planned links (dashed, dimmed), a wireless link is live.
 const WIRELESS_DASH = `stroke-width="1.8" stroke-dasharray="0.1 5" stroke-linecap="round"`;
+// A VPN tunnel: a hollow pipe in the VPN's colour.
+const tunnel = (d: string, color: string, extra = "") =>
+  `<path d="${d}" fill="none" stroke="${color}" stroke-width="6" stroke-linejoin="round"${extra}/>` +
+  `<path d="${d}" fill="none" stroke="${C.bg}" stroke-width="3" stroke-linejoin="round"${extra}/>`;
 const linkNet = (l: Link) => [l.to, l.from].filter(has).map((id) => networkOf(ipOfId(id))).find(Boolean);
-const linkColor = (l: Link) => (isWanLink(l) ? C.wan : linkNet(l)?.color ?? C.lan);
+// VPN links run from the remote clients to the VPN's gateway, through the
+// internet: drawn as a green tunnel (a hollow pipe), never into ports.
+const isVpnLink = (l: Link) => (l.type ?? "").toLowerCase() === "vpn";
+const linkVpn = (l: Link) => [l.to, l.from].filter(has).map(vpnServedBy).find(Boolean);
+const linkColor = (l: Link) => (isWanLink(l) ? C.wan : isVpnLink(l) ? linkVpn(l)?.color ?? C.vpn : linkNet(l)?.color ?? C.lan);
 
 // Link checks: endpoints must name a device or guest, and ports must exist on it.
 const validLinks: Link[] = [];
@@ -325,8 +329,8 @@ links.forEach((l, i) => {
   const missing = [l.from, l.to].filter((e) => !has(e) || (!deviceById.has(e) && !guestOwner.has(e)));
   if (missing.length) return warn(`${label}: no device or guest named ${missing.map((m) => `"${m ?? ""}"`).join(", ")}`);
   if (l.from === l.to) return warn(`${label}: links a device to itself`);
-  if (isWireless(l) && (has(l.fromPort) || has(l.toPort))) {
-    warn(`${label}: wireless links have no ports, ignoring ${[l.fromPort, l.toPort].filter(has).map((p) => `"${p}"`).join(", ")}`);
+  if ((isWireless(l) || isVpnLink(l)) && (has(l.fromPort) || has(l.toPort))) {
+    warn(`${label}: ${isVpnLink(l) ? "VPN" : "wireless"} links have no ports, ignoring ${[l.fromPort, l.toPort].filter(has).map((p) => `"${p}"`).join(", ")}`);
     l = { ...l, fromPort: null, toPort: null };
   }
   for (const [end, port] of [[l.from!, l.fromPort], [l.to!, l.toPort]] as const) {
@@ -461,16 +465,23 @@ function tabTitle(d: Device): { title: string; width: number; svg: (x: number, y
   const role = has(d.role) ? d.role : "";
   const nameW = textWidth(d.name, 15, false, 700);
   const roleW = role ? textWidth(` · ${role}`, 11) : 0;
-  // A device that is an upstream DNS server gets its pill in the tab, after the name.
-  const dns = dnsPill(d.ip);
-  const pillW = dns ? pillWidth(dns) + 8 : 0;
+  // A device that is an upstream DNS server, or a VPN's gateway, gets a pill
+  // in the tab, after the name.
+  const vpn = vpnServedBy(d.id);
+  const pills: [string, string][] = [
+    ...(dnsPill(d.ip) ? [[dnsPill(d.ip), C.dns] as [string, string]] : []),
+    ...(vpn ? [[vpn.net.name, vpn.color] as [string, string]] : []),
+  ];
+  const pillW = pills.reduce((a, [l]) => a + pillWidth(l) + 8, 0);
   return {
     title: d.name,
     width: Math.max(80, nameW + roleW + pillW + 30),
-    svg: (x, y) =>
-      text(x + 14, y + 19, d.name, { size: 15, weight: 700 }) +
-      (role ? text(x + 14 + nameW, y + 19, ` · ${role}`, { size: 11, fill: C.dim }) : "") +
-      (dns ? pill(x + 14 + nameW + roleW + 8, y + 7, dns, C.dns) : ""),
+    svg: (x, y) => {
+      let px = x + 14 + nameW + roleW + 8;
+      return text(x + 14, y + 19, d.name, { size: 15, weight: 700 }) +
+        (role ? text(x + 14 + nameW, y + 19, ` · ${role}`, { size: 11, fill: C.dim }) : "") +
+        pills.map(([l, c]) => { const sv = pill(px, y + 7, l, c); px += pillWidth(l) + 8; return sv; }).join("");
+    },
   };
 }
 
@@ -483,7 +494,21 @@ function detailLines(d: Device, x: number, y: number, maxW: number): { svg: stri
   if (has(d.model)) { out.push(text(x, cy, d.model, { size: 13, weight: 600, max: maxW })); cy += 18; }
   const addr = addrLine(d.ip, d.hostname, x, cy, maxW, 12);
   if (addr) { out.push(addr); cy += 18; }
-  if (has(d.os)) { out.push(text(x, cy, d.os, { size: 11, fill: C.dim, max: maxW })); cy += 16; }
+  if (has(d.os)) {
+    // A tiny osIcon (e.g. debian) sits just after the line's last " · ",
+    // before the OS it names (or leads the line when there is no " · ").
+    if (has(d.osIcon)) {
+      const iconS = 13, gap = 4;
+      const cut = d.os.lastIndexOf(" · ");
+      const head = cut < 0 ? "" : d.os.slice(0, cut + 3), tail = cut < 0 ? d.os : d.os.slice(cut + 3);
+      const headW = head ? textWidth(head, 11) : 0;
+      if (head) out.push(text(x, cy, head, { size: 11, fill: C.dim }));
+      out.push(icon([d.osIcon], `device "${d.id}" osIcon`, "other", x + headW, cy - 10.5, iconS, C.dim, d.os));
+      const tx = x + headW + iconS + gap;
+      out.push(text(tx, cy, tail, { size: 11, fill: C.dim, max: maxW - (tx - x) }));
+    } else out.push(text(x, cy, d.os, { size: 11, fill: C.dim, max: maxW }));
+    cy += 16;
+  }
   if (has(d.description)) { out.push(text(x, cy, d.description, { size: 11, fill: C.dim, max: maxW })); cy += 16; }
   if (!out.length) { out.push(text(x, cy, "no details", { size: 11, fill: C.faint })); cy += 16; }
   return { svg: out.join(""), h: cy - y };
@@ -506,7 +531,7 @@ function addrLine(ip: Opt<string>, host: Opt<string>, x: number, y: number, maxW
 
 // Port row on the right of a device card, as in the reference: speed above
 // each port, its name and what it connects to below.
-const PORT_STEP = 58, PORT_W = 30, PORT_H = 24, PORT_ROW_H = 92, DETAILS_W = 230;
+const PORT_STEP = 58, PORT_W = 30, PORT_H = 24, PORT_ROW_H = 92, DETAILS_W = 300;
 const portAnchors = new Map<string, { x: number; top: number; bottom: number }>(); // "device:port"
 // Port labels are drawn above the links on a patch of the card's colour, so a
 // cable running into a port breaks around its labels instead of crossing them.
@@ -525,7 +550,7 @@ function detailsWidth(d: Device): number {
   const widths = [
     has(d.model) ? textWidth(d.model, 13, false, 600) : 0,
     (has(d.ip) ? textWidth(d.ip, 12, true) : 0) + (has(d.hostname) ? textWidth((has(d.ip) ? " · " : "") + d.hostname, 12, true) : 0),
-    has(d.os) ? textWidth(d.os, 11) : 0,
+    has(d.os) ? textWidth(d.os, 11) + (has(d.osIcon) ? 17 : 0) : 0,
     has(d.description) ? textWidth(d.description, 11) : 0,
     textWidth("no details", 11),
   ];
@@ -765,14 +790,12 @@ function hardwareLayout(hardware: Hardware[], x: number, top: number, w: number)
 }
 
 // Lays out a server card; returns height and a render function bound to that layout.
-// An osIcon sits right of the main icon and pushes the details over.
-const osShift = (d: Device) => (has(d.osIcon) ? 56 : 0);
 function layoutServer(d: Device, x: number, y: number, w: number) {
   const hardware = (d.hardware ?? []).filter((hw) => has(hw.name));
   const hwTop = y + TAB_H + 16;
   const hw = hardwareLayout(hardware, x, hwTop, w);
   const headerH = Math.max(
-    TAB_H + Math.max(56, detailLines(d, 0, 0, HW_LEFT_RESERVE - 110 - osShift(d)).h + 8) + 22,
+    TAB_H + Math.max(56, detailLines(d, 0, 0, HW_LEFT_RESERVE - 110).h + 8) + 22,
     hw.h ? hwTop - y + hw.h + 18 : 0,
   );
   const panelX = x + 18;
@@ -808,8 +831,7 @@ function layoutServer(d: Device, x: number, y: number, w: number) {
       tabCard(box, tabWidth(d, w), color, planned, C.serverCard),
       tab.svg(x, y),
       icon([d.icon], `device "${d.id}"`, roleOf(d), x + 20, y + TAB_H + 18, 48, color, d.name),
-      has(d.osIcon) ? icon([d.osIcon], `device "${d.id}" osIcon`, "other", x + 76, y + TAB_H + 18, 48, C.dim, d.os ?? d.osIcon) : "",
-      detailLines(d, x + 84 + osShift(d), y + TAB_H + 32, (hardware.length ? HW_LEFT_RESERVE : w) - 110 - osShift(d)).svg,
+      detailLines(d, x + 84, y + TAB_H + 32, (hardware.length ? HW_LEFT_RESERVE : w) - 110).svg,
       ...hardware.map((item, i) => hardwareTile(item, hw.boxes[i])),
     ];
     for (const p of panels) {
@@ -830,6 +852,7 @@ function layoutServer(d: Device, x: number, y: number, w: number) {
 const MESH_PAD = 14, MESH_GAP = 32, MESH_TILE_W = 176, MESH_ICON = 30;
 const MESH_VGAP = 50; // between the hub and its satellites, room for the links' labels
 const isAp = (d: Device) => roleOf(d) === "access-point";
+const isRemote = (d: Device) => roleOf(d) === "remote";
 // With a hub, the mesh is a little tree: the hub alone on top, its satellites
 // in a row below it. Without one, all units share a row.
 const meshCols = (aps: Device[]) => (meshOrder(aps).hub ? Math.max(1, aps.length - 1) : aps.length);
@@ -930,64 +953,37 @@ function layoutMesh(aps: Device[], x: number, y: number, w: number) {
 
 // ---------------------------------------------------------------- top panels
 
-// DNS path of each network, in its own panel under Networks: one labelled
-// line per step. The middle column names the server (the device or guest
-// with that IP, or a well-known public resolver), upstreams that are drawn
-// as a tile led by their pill; the IP sits right-aligned at the edge. With several networks, each
-// gets its name.
-//   DHCP hands out           Fritz!Box     192.168.178.1
-//   forwards to      [DNS 1] Pi-hole      192.168.178.73
-//   falls back to            Quad9               9.9.9.9   (no tile, no pill)
-//   if all fail              public DNS
-function dnsPanel(x: number, y: number, w: number): { svg: string; h: number } {
-  const withDns = netInfo.filter(({ net }) => dnsOf(net).length + upstreamOf(net).length > 0 || has(net.dnsFallback));
-  if (!withDns.length) return { svg: "", h: 0 };
-  const out: string[] = [text(x + 16, y + 28, "DNS", { size: 15, weight: 600 })];
-  const DNS_ROW = 20;
-  const right = x + w - 16;
-  let ry = y + 40;
-  for (const { net, color } of withDns) {
-    if (netInfo.length > 1) { out.push(sectionLabel(x + 16, ry + 12, net.name, color)); ry += 18; }
-    const dns = dnsOf(net), up = upstreamOf(net);
-    const fallback = has(net.dnsFallback) ? net.dnsFallback.trim() : "";
-    const steps: { label: string; pill: string; ip: string; name: string }[] = [
-      ...dns.map((ip, i) => ({ label: i ? "" : "DHCP hands out", pill: "", ip, name: ipName(ip) })),
-      // The pill only where it also appears on a tile, so it points somewhere.
-      ...up.map((ip, i) => ({ label: i ? "falls back to" : "forwards to", pill: ownerName(ip) ? `DNS ${i + 1}` : "", ip, name: ipName(ip) })),
-      ...(fallback ? [{ label: "if all fail", pill: "", ip: "", name: parseIp(fallback) === null ? `${fallback} DNS` : fallback }] : []),
-    ];
-    const nameX = x + 16 + Math.max(...steps.map((st) => textWidth(st.label, 10))) + 12;
-    steps.forEach((st, i) => {
-      const by = ry + 14 + i * DNS_ROW;
-      if (st.label) out.push(text(x + 16, by, st.label, { size: 10, fill: C.dim }));
-      let nx = nameX;
-      if (st.pill) { out.push(pill(nx, by - 11, st.pill, C.dns)); nx += pillWidth(st.pill) + 6; }
-      const ipW = st.ip ? textWidth(st.ip, 10, true) + 10 : 0;
-      out.push(text(nx, by, st.name || st.ip, { size: 10.5, weight: 500, fill: C.text, max: right - ipW - nx }));
-      if (st.ip && st.name) {
-        const n = networkOf(st.ip);
-        out.push(text(right, by, st.ip, { size: 10, mono: true, fill: n ? n.color : C.host, anchor: "end" }));
-      }
-    });
-    ry += steps.length * DNS_ROW + 8;
-  }
-  const h = ry - y + 6;
-  return { svg: roundRect({ x, y, w, h }, C.card, C.border, 10) + out.join(""), h };
-}
-
 function networksPanel(x: number, y: number, w: number): { svg: string; h: number } {
   if (!netInfo.length) return { svg: "", h: 0 };
   const out: string[] = [text(x + 16, y + 28, "Networks", { size: 15, weight: 600 })];
   let ry = y + 42;
   for (const { net, color } of netInfo) {
-    const sub = [net.domain, net.description].filter(has).join(" · ");
-    const room = w - 50;
-    const rh = sub ? 44 : 32;
+    // Every row has the same shape: the name, with its one key fact right-
+    // aligned (the CIDR, or "VPN"); then labelled lines, value right-aligned;
+    // a free-form description last, dim. The DNS line names the nearest DNS
+    // server: the first upstream (what actually resolves, e.g. Pi-hole),
+    // else what DHCP hands out; just its IP.
+    const head = has(net.cidr) ? net.cidr : has(net.type) ? net.type.toUpperCase() : "";
+    const dnsIp = upstreamOf(net)[0] ?? dnsOf(net)[0] ?? "";
+    const lines: { label: string; value: string; mono: boolean; fill: string }[] = [
+      ...(has(net.domain) ? [{ label: "domain", value: net.domain, mono: true, fill: C.host }] : []),
+      ...(dnsIp ? [{ label: "DNS", value: dnsIp, mono: true, fill: networkOf(dnsIp)?.color ?? C.host }] : []),
+      ...(has(net.tunnel) ? [{ label: "tunnel", value: net.tunnel, mono: false, fill: C.text }] : []),
+      ...routesOf(net).map((r, i) => ({ label: i ? "" : "routes", value: r, mono: true, fill: netInfo.find((n) => n.net.cidr?.trim() === r)?.color ?? C.host })),
+      ...(has(net.gateway) && deviceById.has(net.gateway) ? [{ label: "server", value: deviceById.get(net.gateway)!.name, mono: false, fill: C.text }] : []),
+    ];
+    const desc = has(net.description) ? net.description : "";
+    const rh = 32 + lines.length * 16 + (desc ? 16 : 0);
     out.push(roundRect({ x: x + 12, y: ry, w: w - 24, h: rh }, tint(color, 0.07), C.border, 6, false, 1));
     out.push(`<rect x="${x + 12}" y="${ry}" width="3" height="${rh}" rx="${rad(1.5)}" fill="${color}"/>`);
     out.push(text(x + 26, ry + 20, net.name, { size: 13, weight: 600, fill: color, max: w / 2 - 30 }));
-    if (has(net.cidr)) out.push(text(x + w - 24, ry + 20, net.cidr, { size: 12, mono: true, anchor: "end" }));
-    if (sub) out.push(text(x + 26, ry + 35, sub, { size: 10, mono: has(net.domain) && !has(net.description), fill: C.dim, max: room }));
+    if (head) out.push(text(x + w - 24, ry + 20, head, { size: 12, mono: true, anchor: "end" }));
+    lines.forEach((ln, i) => {
+      const by = ry + 39 + i * 16;
+      if (ln.label) out.push(text(x + 26, by, ln.label, { size: 10, fill: C.dim }));
+      out.push(text(x + w - 24, by, ln.value, { size: ln.mono ? 10 : 10.5, mono: ln.mono, weight: ln.mono ? 400 : 500, fill: ln.fill, anchor: "end", max: w - 100 }));
+    });
+    if (desc) out.push(text(x + 26, ry + 39 + lines.length * 16, desc, { size: 10, fill: C.dim, max: w - 50 }));
     ry += rh + 8;
   }
   const h = ry - y + 6;
@@ -997,13 +993,15 @@ function networksPanel(x: number, y: number, w: number): { svg: string; h: numbe
 function legendPanel(x: number, y: number, w: number): { svg: string; h: number } {
   const rows: [string, string][] = [
     // One row per network that has a link on it, in that network's colour.
-    ...netInfo.filter((n) => validLinks.some((l) => !isWanLink(l) && !isWireless(l) && linkNet(l) === n))
+    ...netInfo.filter((n) => validLinks.some((l) => !isWanLink(l) && !isWireless(l) && !isVpnLink(l) && linkNet(l) === n))
       .map((n): [string, string] => [`<line x1="0" y1="0" x2="34" y2="0" stroke="${n.color}" stroke-width="2"/>`, `${n.net.name} link`]),
-    ...(validLinks.some((l) => !isWanLink(l) && !isWireless(l) && !linkNet(l)) ? [[`<line x1="0" y1="0" x2="34" y2="0" stroke="${C.lan}" stroke-width="2"/>`, "link"] as [string, string]] : []),
+    ...(validLinks.some((l) => !isWanLink(l) && !isWireless(l) && !isVpnLink(l) && !linkNet(l)) ? [[`<line x1="0" y1="0" x2="34" y2="0" stroke="${C.lan}" stroke-width="2"/>`, "link"] as [string, string]] : []),
     [`<line x1="0" y1="0" x2="34" y2="0" stroke="${C.wan}" stroke-width="2"/>`, "WAN link"],
   ];
   const wireless = validLinks.find(isWireless);
   if (wireless) rows.push([`<line x1="1" y1="0" x2="34" y2="0" stroke="${linkColor(wireless)}" ${WIRELESS_DASH}/>`, "wireless link"]);
+  const vpnLink = validLinks.find(isVpnLink);
+  if (vpnLink) rows.push([tunnel("M1 0H33", linkColor(vpnLink)), "VPN tunnel"]);
   const dnsServer = devices.some((d) => dnsPill(d.ip) || (d.guests ?? []).some((gu) => dnsPill(gu.ip)));
   if (dnsServer) rows.push([`<g transform="translate(${(34 - pillWidth("DNS 1")) / 2} ${-PILL_H / 2})">${pill(0, 0, "DNS 1", C.dns)}</g>`, "DNS server (forwarding order)"]);
   // Port rows only when some device lists ports in that state.
@@ -1027,6 +1025,7 @@ const TIERS = ["internet", "router", "switch", "other"];
 const tierOf = (d: Device) => {
   const r = roleOf(d);
   if (r === "access-point") return "switch"; // the mesh shares the switch's row
+  if (r === "remote") return "router"; // VPN clients sit left of the router (see below)
   return r === "server" ? "server" : TIERS.includes(r) ? r : "other";
 };
 
@@ -1040,12 +1039,10 @@ body.push(text(M, 66, title, { size: 34, weight: 700 }));
 let y = 104;
 
 // Row 1: networks (left), internet (centre), legend (right).
-// Left column: networks, then the DNS path under them.
 const nets = networksPanel(M, y, 320);
-const dnsBox = dnsPanel(M, y + (nets.h ? nets.h + 16 : 0), 320);
-const leftH = nets.h + (dnsBox.h ? (nets.h ? 16 : 0) + dnsBox.h : 0);
+const leftH = nets.h;
 const legend = legendPanel(W - M - 260, y, 260);
-body.push(nets.svg, dnsBox.svg, legend.svg);
+body.push(nets.svg, legend.svg);
 // Clouds are drawn after the device tiers (below), once the port they plug
 // into has a position, so each can sit centred above it.
 const internet = devices.filter((d) => tierOf(d) === "internet");
@@ -1055,8 +1052,12 @@ y += Math.max(leftH, legend.h, internet.length ? CLOUD_H : 0);
 
 // Device tiers: router, switch, other.
 for (const tier of TIERS.slice(1)) {
-  const tierDevices = devices.filter((d) => tierOf(d) === tier);
+  let tierDevices = devices.filter((d) => tierOf(d) === tier);
   if (!tierDevices.length) continue;
+  // Remote (VPN client) cards don't take part in the row's layout: they sit
+  // to the left of it, so the router stays centred under the internet.
+  const side = tierDevices.some((d) => !isRemote(d)) ? tierDevices.filter(isRemote) : [];
+  tierDevices = tierDevices.filter((d) => !side.includes(d));
   y += TIER_GAP;
   const gap = 40;
   // A row item is a device card, or the access points together as one mesh
@@ -1068,6 +1069,7 @@ for (const tier of TIERS.slice(1)) {
   const upX = (devs: Device[]) => {
     const ids = new Set(devs.map((d) => d.id));
     for (const l of validLinks) {
+      if (isVpnLink(l)) continue;
       const [mine, other, port] = ids.has(l.to!) ? [l.to!, l.from!, l.fromPort] : [l.from!, l.to!, l.toPort];
       const ob = boxes.get(other);
       if (!ids.has(mine) || ids.has(other) || !ob) continue;
@@ -1106,6 +1108,16 @@ for (const tier of TIERS.slice(1)) {
     boxes.set(p.d.id, { ...b, tab: tabWidth(p.d, b.w) });
     body.push(deviceCard(p.d, b));
   }
+  let left = Math.min(...placed.map((p) => ("mesh" in p ? W : p.x)));
+  for (const d of side) {
+    const want = Math.max(tabTitle(d).width + 30, Math.min(360, 74 + detailsWidth(d) + 16));
+    const w = Math.min(want, left - gap - M);
+    if (w < 160) { warn(`device "${d.id}": no room left of the ${tier} row, not drawn`); continue; }
+    const b = { x: left - gap - w, y, w, h: Math.max(h, measureDeviceCard(d, w)) };
+    boxes.set(d.id, { ...b, tab: tabWidth(d, w) });
+    body.push(deviceCard(d, b));
+    left = b.x;
+  }
   y += h;
 }
 
@@ -1115,7 +1127,7 @@ for (const tier of TIERS.slice(1)) {
   const minX = M + 320 + 20 + CLOUD_HALF_W, maxX = W - M - 260 - 20 - CLOUD_HALF_W;
   internet.forEach((d, i) => {
     let cx = W / 2 + (i - (internet.length - 1) / 2) * 240;
-    const own = validLinks.filter((l) => l.from === d.id || l.to === d.id);
+    const own = validLinks.filter((l) => !isVpnLink(l) && (l.from === d.id || l.to === d.id));
     if (internet.length === 1 && own.length === 1) {
       const l = own[0];
       const [other, port] = l.from === d.id ? [l.to!, l.toPort] : [l.from!, l.fromPort];
@@ -1153,11 +1165,13 @@ interface Routed { l: Link; up: Box; down: Box; upId: string; downId: string }
 const routed: Routed[] = [];
 // Wireless links between tiles on the same row (the mesh) run sideways instead.
 const sideways: { l: Link; a: Box; b: Box }[] = [];
+const tunnels: { l: Link; a: Box; b: Box }[] = []; // VPN links, drawn last
 for (const l of validLinks) {
   const a = anchorBox(l.from!), b = anchorBox(l.to!);
   if (!a || !b) continue;
   if (a === b) { warn(`link ${l.from} → ${l.to}: both ends are drawn in the same card, skipped`); continue; }
   if (isWireless(l) && a.row !== undefined && a.row === b.row) { sideways.push({ l, a, b }); continue; }
+  if (isVpnLink(l)) { tunnels.push({ l, a, b }); continue; }
   const [up, down, upId, downId] = a.y <= b.y ? [a, b, l.from!, l.to!] : [b, a, l.to!, l.from!];
   routed.push({ l, up, down, upId, downId });
 }
@@ -1263,6 +1277,47 @@ for (const { l, a, b } of sideways) {
     draw(`M${r1(cx(L))} ${r1(L.y + L.h)} V${yb} H${r1(cx(R))} V${r1(R.y + R.h)}`);
     if (label) linkSvg.push(portLabel((cx(L) + cx(R)) / 2, yb + 3.5, label, { size: 10, mono: true, fill: C.dim }, meshFill.get(L.row!) ?? LABEL_BG));
   }
+}
+
+// VPN tunnels: the VPN's traffic reaches its gateway over the internet, so
+// the tunnel leaves the cloud's flat bottom just left of the WAN fibre and
+// runs down into the gateway. Linked from a remote-clients card instead of
+// the cloud, it first climbs from that card, across the gap above the router
+// row, into the cloud's underside. Without a cloud, it runs straight across
+// between the two cards. No labels: the legend and the Networks row say what
+// it is and what it routes.
+for (const { l, a, b } of tunnels) {
+  const vpn = linkVpn(l);
+  const color = linkColor(l);
+  const extra = isPlanned(l) ? ` opacity="0.5"` : "";
+  const [gw, rem] = vpn && l.from === vpn.net.gateway ? [a, b] : [b, a];
+  const gwId = gw === a ? l.from! : l.to!;
+  const plug = (x: number, y: number) =>
+    `<rect x="${r1(x - 5)}" y="${r1(y - 3)}" width="10" height="6" rx="${rad(1.5)}" fill="${C.bg}" stroke="${color}" stroke-width="1.2"${extra}/>`;
+  const cloudBox = internet.map((d) => boxes.get(d.id)).find(Boolean);
+  const fromCloud = rem === cloudBox;
+  if (cloudBox && (fromCloud || (rem.y > cloudBox.y + cloudBox.h && cx(rem) < cloudBox.x + CLOUD_HALF_W))) {
+    const ccx = cloudBox.x + CLOUD_HALF_W, bottom = cloudBox.y + cloudBox.h;
+    const wan = validLinks.find((w) => isWanLink(w) && [w.from, w.to].includes(gwId));
+    const wanPort = wan ? (wan.from === gwId ? wan.fromPort : wan.toPort) : undefined;
+    const fibreX = (has(wanPort) ? portAnchors.get(`${gwId}:${wanPort}`)?.x : undefined) ?? ccx;
+    const xb = r1(Math.max(ccx - 60, Math.min(ccx + 80, fibreX) - 26));
+    const yb2 = topAt(gw, xb);
+    linkSvg.push(tunnel(`M${xb} ${r1(bottom)} V${r1(yb2)}`, color, extra));
+    portSvg.push(plug(xb, yb2));
+    if (!fromCloud) {
+      const xa = r1(cx(rem)), xin = r1(xb - 40);
+      const ym = r1(Math.min(rem.y, gw.y) - TIER_GAP / 2);
+      const ya1 = topAt(rem, xa);
+      linkSvg.push(tunnel(`M${xa} ${r1(ya1)} V${ym} H${xin} V${r1(bottom)}`, color, extra));
+      portSvg.push(plug(xa, ya1));
+    }
+    continue;
+  }
+  // No cloud to pass through: straight across between the cards.
+  const [L, R] = a.x < b.x ? [a, b] : [b, a];
+  const yl = r1(Math.max(L.y, R.y) + TAB_H + Math.min(L.h, R.h) / 2 - TAB_H / 2);
+  linkSvg.push(tunnel(`M${r1(L.x + L.w)} ${yl} H${r1(R.x)}`, color, extra));
 }
 
 // ---------------------------------------------------------------- output

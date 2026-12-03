@@ -94,28 +94,20 @@ entry or folder under `services/` when a service is added to
   dark grey outline, no icon), links coloured by network, accent bars on
   hardware tiles (grey now) and ports tinted with their cable's colour come
   from it.
-- A server's `osIcon` (e.g. `debian`) is drawn beside its main icon. pve1
-  doesn't use one any more: it shows just the Proxmox logo, with Debian named
-  in its `os` line (`Proxmox VE · Debian 13.7 (trixie)`). Keep
-  `icons/debian.svg` for later. All my Proxmox nodes and LXCs are Debian;
-  don't add `osIcon` to LXCs.
+- A server's `osIcon` (e.g. `debian`) is drawn tiny inside its `os` line,
+  just after the last middot and before the OS name, not beside the main
+  icon: pve1's line reads `Proxmox VE · <debian logo> Debian 13.7 (trixie)`. All my
+  Proxmox nodes and LXCs are Debian; don't add `osIcon` to LXCs.
 - Links are coloured by the network their ends' IPs sit on (LAN blue); WAN
   links are red. A plugged-in port is filled with its cable's colour.
 - DNS: a network has three DNS fields. `dns` (an IP, or a list) is what its
   DHCP hands out (mine: the Fritz!Box, `192.168.178.1`); `dnsUpstream` (same
   shape) is the servers that one forwards to, in order (mine: Pi-hole
   `.73`, then `9.9.9.9`); `dnsFallback` (a string, e.g. `public`) is its
-  failover. The path has its own DNS panel, under the
-  Networks panel (which keeps to name, CIDR and domain): one labelled line
-  per step: label, then the server's name (the device or guest with that
-  IP, or a well-known public resolver from `PUBLIC_DNS` in `generate.ts`,
-  e.g. `9.9.9.9` = Quad9), upstreams led by their pill only when that pill
-  also appears on a tile (so not Quad9), and the IP right-aligned at the edge:
-  `DHCP hands out  Fritz!Box  192.168.178.1` /
-  `forwards to  [DNS 1] Pi-hole  192.168.178.73` /
-  `falls back to  Quad9  9.9.9.9` / `if all fail  public DNS`.
-  Keep it uncluttered: no column that's empty on most lines. The pills
-  there match the ones on the tiles. Each device
+  failover. There's no separate DNS panel: each network's row in the
+  Networks panel gets one `DNS` line under its domain naming the nearest
+  DNS server, i.e. the first `dnsUpstream` (else `dns`): just the label and
+  the IP right-aligned, no name or pill: `DNS  192.168.178.73`. Each device
   or guest whose IP is in `dnsUpstream` gets a red pill numbered by position
   (`DNS 1`, `DNS 2`, …): beside a guest's name, in a device card's tab.
   The `dns` server itself and upstream IPs that match nothing (e.g.
@@ -143,6 +135,23 @@ entry or folder under `services/` when a service is added to
   They have no ports at either end. In the mesh they branch down from the hub
   like the rest of the diagram: one trunk out of its bottom, across, and
   down into each satellite, with the label under the line.
+- Networks panel rows all share one shape: name (in the network's colour)
+  with one key fact right-aligned (the CIDR, or the type, e.g. `VPN`), then
+  labelled lines with the value right-aligned: `domain`, `DNS`, `tunnel`,
+  `routes`, `server`, as present; a free-form `description` last, dim. No
+  unlabelled sub-lines.
+- VPN: a network with `"type": "vpn"` (mine: WireGuard on the Fritz!Box,
+  split tunnel) names its `gateway` device and the `routes` its clients send
+  through it (`192.168.178.0/24`), and `tunnel` (`split`). It gets its own
+  Networks row in green (`C.vpn`); the
+  gateway gets a green pill with the VPN's name in its tab. A `"type": "vpn"`
+  link from the internet to the gateway is a green hollow pipe out of the
+  cloud's bottom, beside the fibre, down into the gateway (the real path:
+  clients reach the Fritz!Box over the internet). No ports, and no labels on
+  it: the legend's "VPN tunnel" row and the Networks row say what it is. No
+  card for the clients (I found it de trop); the generator still supports a
+  `role: "remote"` device (`icons/remote.svg`) drawn left of the router row,
+  with the tunnel climbing from it into the cloud, if I want one again.
 - Hostnames: I use them alongside IPs (`<name>.home.arpa`, in each device's
   and guest's `hostname`). Show both. On guest tiles the hostname gets its
   own line under the IP.
@@ -151,7 +160,7 @@ entry or folder under `services/` when a service is added to
   important (web UI) first. One port: just `:8086`. Several: one per line
   (name row, then IP row), each with its label in small faint text before
   the number (`web UI :80` / `DNS :53`); extras beyond two show as `+n`.
-- The legend shows link (incl. wireless), DNS ("DNS server (forwarding
+- The legend shows link (incl. wireless and VPN tunnel), DNS ("DNS server (forwarding
   order)") and port symbols only (no LXC row); no planned-item
   rows and no IP/hostname samples (they are self-evident).
 - Draw items with `"status": "planned"` dashed and dimmed.
