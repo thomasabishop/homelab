@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Homelab",
-    "updated": "2026-11-29 13:34"
+    "updated": "2026-12-03 19:35"
   },
 
   "networks": [
@@ -13,6 +13,14 @@
       "dns": "192.168.178.1",
       "dnsUpstream": ["192.168.178.73", "9.9.9.9"],
       "dnsFallback": "public"
+    },
+    {
+      "id": "wireguard",
+      "name": "WireGuard",
+      "type": "vpn",
+      "gateway": "fritzbox",
+      "routes": ["192.168.178.0/24"],
+      "tunnel": "split"
     }
   ],
 
@@ -29,6 +37,7 @@
       "role": "router",
       "model": "FRITZ!Box 7530 AX",
       "ip": "192.168.178.1",
+      "hostname": "fritzbox.home.arpa",
       "icon": "fritz_logo",
       "description": "Router, DHCP server and DNS forwarder",
       "ports": [
@@ -65,40 +74,41 @@
     },
     {
       "id": "deco-lounge-main",
-      "name": "Deco lounge (main)",
+      "name": "Deco Lounge (Main)",
       "role": "access-point",
       "model": "TP-Link Deco X20",
       "icon": "deco-tp-link-mesh-router",
       "ip": "192.168.178.32",
-      "hostname": "deco-X20-lounge-main",
+      "hostname": "deco-lounge-main",
       "description": "Access point mode, wired to the FRITZ!Box"
     },
     {
       "id": "deco-lounge-aux",
-      "name": "Deco lounge (aux)",
+      "name": "Deco Lounge (Aux)",
       "role": "access-point",
       "model": "TP-Link Deco X20",
       "icon": "deco-tp-link-mesh-router",
       "ip": "192.168.178.33",
-      "hostname": "deco-X20-lounge-aux",
+      "hostname": "deco-lounge-aux",
       "description": "Mesh satellite, wireless backhaul"
     },
     {
       "id": "deco-shack-aux",
-      "name": "Deco shack (aux)",
+      "name": "Deco (Shack)",
       "role": "access-point",
       "model": "TP-Link Deco X20",
       "icon": "deco-tp-link-mesh-router",
       "ip": "192.168.178.42",
-      "hostname": "deco-X20-shack-aux",
+      "hostname": "deco-shack",
       "description": "Mesh satellite, wireless backhaul"
     },
     {
       "id": "pve1",
       "name": "pve1",
       "role": "server",
-      "model": "ThinkPad X220",
+      "model": "Lenovo ThinkPad X220",
       "os": "Proxmox VE · Debian 13.7 (trixie)",
+      "osIcon": "debian",
       "icon": "proxmox-light",
       "ip": "192.168.178.68",
       "hostname": "pve1.home.arpa",
@@ -116,6 +126,40 @@
         }
       ],
       "guests": [
+        {
+          "id": "caddy",
+          "name": "Caddy",
+          "type": "lxc",
+          "ip": "192.168.178.63",
+          "hostname": "caddy.home.arpa",
+          "services": [
+            {
+              "name": "Caddy",
+              "icon": "caddy",
+              "ports": [
+                { "port": 443, "label": "HTTPS" },
+                { "port": 80, "label": "HTTP" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pihole",
+          "name": "Pi-hole",
+          "type": "lxc",
+          "ip": "192.168.178.73",
+          "hostname": "pihole.home.arpa",
+          "services": [
+            {
+              "name": "Pi-hole",
+              "icon": "pi-hole",
+              "ports": [
+                { "port": 80, "label": "frontend" },
+                { "port": 53, "label": "DNS", "protocol": "tcp/udp" }
+              ]
+            }
+          ]
+        },
         {
           "id": "openhamclock",
           "name": "OpenHamClock",
@@ -144,23 +188,6 @@
               "name": "Wavelog",
               "icon": "wavelog",
               "ports": [{ "port": 8086, "label": "frontend" }]
-            }
-          ]
-        },
-        {
-          "id": "pihole",
-          "name": "Pi-hole",
-          "type": "lxc",
-          "ip": "192.168.178.73",
-          "hostname": "pihole.home.arpa",
-          "services": [
-            {
-              "name": "Pi-hole",
-              "icon": "pi-hole",
-              "ports": [
-                { "port": 80, "label": "frontend" },
-                { "port": 53, "label": "DNS", "protocol": "tcp/udp" }
-              ]
             }
           ]
         },
@@ -206,6 +233,11 @@
       "toPort": "lan1",
       "type": "wan",
       "cable": "fibre"
+    },
+    {
+      "from": "internet",
+      "to": "fritzbox",
+      "type": "vpn"
     },
     {
       "from": "fritzbox",

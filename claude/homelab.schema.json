@@ -138,7 +138,7 @@
           "minLength": 1
         },
         "role": {
-          "description": "internet, router, switch, access-point, server, …; access points share the switch's row in a WiFi mesh panel.",
+          "description": "internet, router, switch, access-point, server, remote, …; access points share the switch's row in a WiFi mesh panel; remote (VPN clients away from home) sits left of the router.",
           "$ref": "#/definitions/optString"
         },
         "model": {
@@ -164,7 +164,7 @@
           "$ref": "#/definitions/optString"
         },
         "osIcon": {
-          "description": "Icon of the OS the server and its guests run on (e.g. debian), drawn beside the main icon.",
+          "description": "Icon of the OS the server and its guests run on (e.g. debian), drawn tiny in the `os` line, just after its last \" · \" (before the OS name).",
           "$ref": "#/definitions/optString"
         },
         "status": {
@@ -265,6 +265,36 @@
         },
         "description": {
           "$ref": "#/definitions/optString"
+        },
+        "type": {
+          "description": "\"vpn\" for a VPN into the lab (e.g. WireGuard): drawn as a tunnel from the remote clients to its `gateway`, with a pill on the gateway's tab and its own Networks row. Green unless `color` is set.",
+          "$ref": "#/definitions/optString"
+        },
+        "gateway": {
+          "description": "For a VPN: id of the device that serves it (e.g. the router).",
+          "$ref": "#/definitions/optString"
+        },
+        "routes": {
+          "description": "For a VPN: the CIDR range(s) clients send through the tunnel (split tunnel); shown in its Networks row and under the tunnel.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "tunnel": {
+          "description": "For a VPN: \"split\" (only `routes` go through it) or \"full\"; shown as its `tunnel` line.",
+          "$ref": "#/definitions/optString"
         }
       }
     },
@@ -284,7 +314,7 @@
           "$ref": "#/definitions/optString"
         },
         "type": {
-          "description": "\"wan\" for the uplink (red), \"wireless\" for a radio link such as a mesh backhaul (dotted, no ports); anything else is a cable.",
+          "description": "\"wan\" for the uplink (red), \"wireless\" for a radio link such as a mesh backhaul (dotted, no ports), \"vpn\" for a VPN tunnel from remote clients to the VPN's gateway (a pipe through the internet cloud, no ports); anything else is a cable.",
           "$ref": "#/definitions/optString"
         },
         "cable": {
