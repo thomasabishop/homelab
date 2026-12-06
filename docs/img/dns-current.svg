@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="760" viewBox="0 0 960 760">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#141414"/>
+    </pattern>
+    <marker id="a-lan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4f9cf9"/></marker>
+    <marker id="a-wan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff5a4e"/></marker>
+    <marker id="a-vpn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/></marker>
+  </defs>
+  <style>
+    .t  { font-family: 'IBM Plex Sans', sans-serif; fill: #f2f2f2; font-size: 16px; font-weight: 600; }
+    .d  { font-family: 'IBM Plex Sans', sans-serif; fill: #858585; font-size: 12px; }
+    .m  { font-family: 'IBM Plex Mono', monospace; fill: #4f9cf9; font-size: 13px; }
+    .mr { font-family: 'IBM Plex Mono', monospace; fill: #ff5a4e; font-size: 13px; }
+    .h  { font-family: 'IBM Plex Mono', monospace; fill: #e8e8e8; font-size: 12px; }
+    .sec{ font-family: 'IBM Plex Sans', sans-serif; fill: #7d7d7d; font-size: 11px; letter-spacing: 1.5px; font-weight: 600; }
+    .l  { font-family: 'IBM Plex Sans', sans-serif; font-size: 12px; font-weight: 600; }
+  </style>
+
+  <rect width="960" height="760" fill="#0a0a0a"/>
+  <rect width="960" height="760" fill="url(#dots)"/>
+
+  <text x="40" y="38" class="sec">DNS · CURRENT (SINGLE PI-HOLE)</text>
+
+  <!-- ===== links (drawn first, cards sit on top) ===== -->
+  <!-- LAN clients -> Fritz!Box -->
+  <line x1="210" y1="150" x2="210" y2="256" stroke="#4f9cf9" stroke-width="2" marker-end="url(#a-lan)"/>
+  <text x="222" y="200" class="l" fill="#4f9cf9">DHCP + DNS forwarding</text>
+  <text x="222" y="216" class="d">leases, and every DNS query</text>
+
+  <!-- WireGuard client -> Pi-hole -->
+  <line x1="750" y1="150" x2="750" y2="256" stroke="#3fb950" stroke-width="2" marker-end="url(#a-vpn)"/>
+  <text x="762" y="200" class="l" fill="#3fb950">1 · DNS in tunnel</text>
+  <text x="762" y="216" class="d">all queries, not just LAN</text>
+
+  <!-- WireGuard client -> Fritz!Box (fallback) -->
+  <path d="M620,140 L346,252" fill="none" stroke="#3fb950" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a-vpn)"/>
+  <text x="470" y="178" class="l" fill="#3fb950" text-anchor="middle">2 · tunnel fallback</text>
+
+  <!-- Fritz!Box -> Pi-hole (preferred) -->
+  <line x1="340" y1="300" x2="614" y2="300" stroke="#4f9cf9" stroke-width="2" marker-end="url(#a-lan)"/>
+  <text x="480" y="290" class="l" fill="#4f9cf9" text-anchor="middle">1 · preferred</text>
+
+  <!-- Fritz!Box -> Quad9 (alternative) -->
+  <path d="M210,356 V540 H344" fill="none" stroke="#ff5a4e" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a-wan)"/>
+  <text x="222" y="440" class="l" fill="#ff5a4e">2 · alternative</text>
+  <text x="222" y="456" class="d">only if Pi-hole fails</text>
+
+  <!-- Pi-hole -> Quad9 (upstream) -->
+  <path d="M750,356 V540 H616" fill="none" stroke="#ff5a4e" stroke-width="2" marker-end="url(#a-wan)"/>
+  <text x="762" y="440" class="l" fill="#ff5a4e">upstream</text>
+  <text x="762" y="456" class="d">filtered, DNSSEC</text>
+
+  <!-- ===== cards ===== -->
+  <!-- LAN clients -->
+  <rect x="80" y="70" width="260" height="80" rx="10" fill="#0f0f0f" stroke="#4f9cf9" stroke-opacity="0.6"/>
+  <text x="100" y="102" class="t">LAN clients</text>
+  <text x="100" y="124" class="d">laptops, phones on WiFi, LXCs</text>
+
+  <!-- WireGuard client -->
+  <rect x="620" y="70" width="260" height="80" rx="10" fill="#0f0f0f" stroke="#3fb950" stroke-opacity="0.7"/>
+  <text x="640" y="102" class="t">WireGuard client</text>
+  <text x="640" y="124" class="d">phone away from home, tunnel on</text>
+
+  <!-- Fritz!Box -->
+  <rect x="80" y="256" width="260" height="100" rx="10" fill="#1c1111" stroke="#ff5a4e" stroke-opacity="0.7"/>
+  <text x="100" y="288" class="t">Fritz!Box</text>
+  <text x="100" y="310" class="m">192.168.178.1</text>
+  <text x="100" y="334" class="d" style="fill:#bdbdbd">DHCP server · DNS forwarder</text>
+
+  <!-- Pi-hole -->
+  <rect x="620" y="256" width="260" height="100" rx="10" fill="#161616" stroke="#d9822b" stroke-opacity="0.8"/>
+  <text x="640" y="288" class="t">Pi-hole</text>
+  <rect x="712" y="273" width="44" height="18" rx="9" fill="#ff5a4e"/>
+  <text x="734" y="286" text-anchor="middle" style="font-family:'IBM Plex Sans',sans-serif;font-size:10px;font-weight:700;fill:#0a0a0a">DNS 1</text>
+  <text x="640" y="310" class="m">192.168.178.73</text>
+  <text x="776" y="310" class="d">LXC on pve1</text>
+  <text x="640" y="334" class="d">blocklists · *.home.arpa records</text>
+
+  <!-- Quad9 -->
+  <rect x="350" y="490" width="260" height="100" rx="10" fill="#0f0f0f" stroke="#ff5a4e" stroke-opacity="0.7"/>
+  <text x="370" y="522" class="t">Quad9</text>
+  <text x="370" y="544" class="mr">9.9.9.9 · 149.112.112.112</text>
+  <text x="370" y="568" class="d">public resolver, knows no home.arpa</text>
+
+  <!-- ===== failure note ===== -->
+  <rect x="80" y="626" width="800" height="100" rx="10" fill="#0f0f0f" stroke="#232323"/>
+  <text x="100" y="652" class="sec">IF PI-HOLE (OR PVE1) IS DOWN</text>
+  <text x="100" y="678" class="d" style="fill:#bdbdbd">LAN: Fritz!Box falls back to Quad9. Public sites work, *.home.arpa names fail, no ad-blocking.</text>
+  <text x="100" y="700" class="d" style="fill:#bdbdbd">VPN: the tunnel falls back to the Fritz!Box, so the same applies: public sites work, local names and ad-blocking go.</text>
+</svg>

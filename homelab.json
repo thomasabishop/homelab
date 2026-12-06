@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Homelab",
-    "updated": "2026-12-03 19:39"
+    "updated": "2026-12-05 14:31"
   },
 
   "networks": [
@@ -202,6 +202,20 @@
               "name": "Radicale",
               "icon": "radicale",
               "ports": [{ "port": 5232, "label": "frontend" }]
+            }
+          ]
+        },
+        {
+          "id": "linkding",
+          "name": "linkding",
+          "type": "lxc",
+          "ip": "192.168.178.53",
+          "hostname": "linkding.home.arpa",
+          "services": [
+            {
+              "name": "linkding",
+              "icon": "linkding",
+              "ports": [{ "port": 9090, "label": "frontend" }]
             }
           ]
         },
