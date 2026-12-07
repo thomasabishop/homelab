@@ -138,7 +138,7 @@
           "minLength": 1
         },
         "role": {
-          "description": "internet, router, switch, access-point, server, remote, …; access points share the switch's row in a WiFi mesh panel; remote (VPN clients away from home) sits left of the router.",
+          "description": "internet, router, switch, access-point, camera-hub, camera, server, remote, …; access points share the switch's row in a WiFi mesh panel; a camera-hub and its cameras share it in a cameras panel; remote (VPN clients away from home) sits left of the router.",
           "$ref": "#/definitions/optString"
         },
         "model": {
@@ -321,6 +321,10 @@
           "$ref": "#/definitions/optString"
         },
         "speed": {
+          "$ref": "#/definitions/optString"
+        },
+        "network": {
+          "description": "Id of the network the link is on, when its ends' IPs don't say (e.g. a hub's own Wi-Fi to a camera with no LAN IP). Sets its colour.",
           "$ref": "#/definitions/optString"
         },
         "label": {

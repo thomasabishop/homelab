@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Homelab",
-    "updated": "2026-12-05 14:31"
+    "updated": "2026-12-07 18:24"
   },
 
   "networks": [
@@ -21,6 +21,11 @@
       "gateway": "fritzbox",
       "routes": ["192.168.178.0/24"],
       "tunnel": "split"
+    },
+    {
+      "id": "reolink-wifi",
+      "name": "Reolink Wi-Fi",
+      "description": "The hub's own Wi-Fi for its cameras, not on the LAN"
     }
   ],
 
@@ -55,7 +60,7 @@
           "status": "used",
           "note": "Deco"
         },
-        { "id": "lan3", "name": "LAN 3", "speed": "1G", "status": "used" },
+        { "id": "lan3", "name": "LAN 3", "speed": "1G", "status": "used", "note": "Reolink" },
         { "id": "lan4", "name": "LAN 4", "speed": "1G" }
       ]
     },
@@ -101,6 +106,24 @@
       "ip": "192.168.178.42",
       "hostname": "deco-shack",
       "description": "Mesh satellite, wireless backhaul"
+    },
+    {
+      "id": "reolink-hub",
+      "name": "Home Hub Mini",
+      "role": "camera-hub",
+      "model": "Reolink Home Hub Mini",
+      "icon": "reolink_hub",
+      "ip": "192.168.178.65",
+      "hostname": "reolink-home-hub-mini",
+      "description": "Base station for Reolink devices"
+    },
+    {
+      "id": "reolink-doorbell",
+      "name": "Doorbell",
+      "role": "camera",
+      "model": "Reolink Video Doorbell (Battery)",
+      "icon": "reolink_video_doorbell",
+      "network": "reolink-wifi"
     },
     {
       "id": "pve1",
@@ -220,6 +243,20 @@
           ]
         },
         {
+          "id": "linkwarden",
+          "name": "Linkwarden",
+          "type": "lxc",
+          "ip": "192.168.178.67",
+          "hostname": "linkwarden.home.arpa",
+          "services": [
+            {
+              "name": "Linkwarden",
+              "icon": "linkwarden",
+              "ports": [{ "port": 3000, "label": "frontend" }]
+            }
+          ]
+        },
+        {
           "id": "eolas",
           "name": "Eolas",
           "type": "lxc",
@@ -285,6 +322,17 @@
       "to": "deco-shack-aux",
       "type": "wireless",
       "label": "mesh"
+    },
+    {
+      "from": "fritzbox",
+      "fromPort": "lan3",
+      "to": "reolink-hub"
+    },
+    {
+      "from": "reolink-hub",
+      "to": "reolink-doorbell",
+      "type": "wireless",
+      "network": "reolink-wifi"
     }
   ]
 }

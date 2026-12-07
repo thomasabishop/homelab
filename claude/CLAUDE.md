@@ -47,14 +47,15 @@ entry or folder under `services/` when a service is added to
 
 - Layout follows `claude/reference_image.jpg` (actually a PNG): rounded
   card panels, thin coloured outlines, small uppercase section labels.
-- Colours: near-black, neutral theme (no blue-grey tint). Page `#0a0a0a`
-  with a faint dot grid; cards are solid (`#0f0f0f`), so the dots show only
+- Colours: blue-grey near-black, as in both references. Page `#0b0f15`
+  with a faint dot grid; cards are solid (`#111821`), so the dots show only
   on the page background, never through cards. Server cards are a step
-  lighter (`#161616`) to stand apart from the network gear; the Fritz!Box
-  card has a muted-red wash and the WiFi mesh a light-blue one. Greys for text
-  and outlines; colour is kept for meaning: LAN blue (links, IPs, plugged
-  ports), WAN/DNS red, the orange LXC panel. Hostnames are light grey.
-  Palette lives in `C` at the top of `claude/generate.ts`.
+  lighter (`#131b25`); the Fritz!Box card has a muted-red wash and the WiFi
+  mesh and cameras panels a faint blue one. Blue-grey greys for text and
+  outlines, tan section labels; colour is kept for meaning: LAN blue (links,
+  IPs, plugged ports, hostnames in a lighter blue), WAN/DNS red, the orange
+  LXC panel. Palette lives in `C` at the top of `claude/generate.ts`.
+- Width: 1200px, like the references.
 - Font: IBM Plex Sans for names and labels, IBM Plex Mono for IPs and
   hostnames. All text is converted to outlines (`claude/fonts.ts`, TTFs in
   `claude/fonts/`), so the SVG looks the same on any machine; never emit
