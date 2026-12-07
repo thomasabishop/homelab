@@ -1,5 +1,14 @@
 # Stuff to research
 
+## Networking basics
+
+- LANs, WANs and VLANs
+  - What a LAN and a WAN are (e.g. the Fritz!Box's LAN side vs its WAN uplink)
+  - What a VLAN is: several logical LANs on one physical switch
+  - How VLANs differ from LANs and WANs
+  - 802.1Q tagging, trunk vs access ports
+  - What VLANs are used for in a homelab (IoT, guest, management networks)
+
 ## DNS fundamentals
 
 - Recursive vs authoritative DNS

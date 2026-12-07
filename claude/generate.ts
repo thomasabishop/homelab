@@ -59,6 +59,7 @@ interface Network {
 export interface Link {
   from?: Opt<string>; to?: Opt<string>; fromPort?: Opt<string>; toPort?: Opt<string>;
   type?: Opt<string>; cable?: Opt<string>; speed?: Opt<string>; label?: Opt<string>; status?: Opt<string>;
+  network?: Opt<string>;
 }
 interface Homelab {
   meta?: Opt<{ title?: Opt<string>; updated?: Opt<string> }>;
@@ -72,35 +73,38 @@ interface Box { x: number; y: number; w: number; h: number; tab?: number; row?: 
 // ---------------------------------------------------------------- style
 
 const C = {
-  bg: "#0a0a0a", // near-black page; the dot grid shows only here
-  dot: "#141414",
+  bg: "#0b0f15", // blue-grey near-black page, as in the references; the dot grid shows only here
+  dot: "#1a212b",
   // Cards are solid so the dots stay on the page background; tiles inside
-  // them are a translucent white lift, so each nesting level gets lighter.
-  card: "#0f0f0f",
-  serverCard: "#161616", // server cards: a step lighter than the network gear
-  meshCard: "#1a1f26", // WiFi mesh card: a faint light-blue wash, still solid
-  cardInner: "rgba(255, 255, 255, 0.03)",
-  border: "#232323",
-  text: "#f2f2f2",
-  dim: "#858585",
-  faint: "#4d4d4d",
-  host: "#e8e8e8",
-  lan: "#bdbdbd",
-  wan: "#ff5a4e",
-  dns: "#ff5a4e", // DNS pill: red so it stands out
+  // them are a translucent blue-grey lift, so each nesting level gets lighter.
+  card: "#111821",
+  serverCard: "#131b25", // server cards: a step lighter than the network gear
+  meshCard: "#15202c", // WiFi mesh card: a faint blue wash, still solid
+  cardInner: "rgba(110, 150, 200, 0.07)",
+  border: "#2a333f",
+  text: "#e6edf3",
+  dim: "#8b949e",
+  faint: "#5c6672",
+  host: "#79a8e0",
+  lan: "#c9d1d9",
+  wan: "#e5534b",
+  dns: "#f85149", // DNS pill: red so it stands out
   vpn: "#3fb950", // VPN tunnel, its pill and its Networks row
-  cloudFill: "#141414",
-  cloudStroke: "#333333",
-  section: "#7d7d7d",
+  cloudFill: "#1a2332",
+  cloudStroke: "#3a4a60",
+  section: "#d4a373",
 };
 const ROLE_COLOR: Record<string, string> = {
-  internet: "#9a9a9a", router: "#ff5a4e", switch: "#8a8a8a", server: "#5e5e5e",
+  internet: "#9aa4b2", router: "#e5534b", switch: "#8b949e", server: "#6e7681",
   "access-point": "#a8a29e", // warm stone grey: neutral, but apart from the switch and server greys
-  remote: "#8a8a8a", // VPN clients away from home
+  remote: "#8b949e", // VPN clients away from home
+  // Cameras aren't core networking either: drawn like the mesh, stone grey.
+  "camera-hub": "#a8a29e",
+  camera: "#a8a29e",
 };
 const GUEST_COLOR: Record<string, string> = { lxc: "#d9822b", vm: "#4f9cf9" };
 const NET_PALETTE = ["#4f9cf9", "#e5a54b", "#a371f7", "#3fb950", "#e5534b", "#39c5cf"];
-let LABEL_BG = "#0f0f0f"; // C.card
+let LABEL_BG = "#111821"; // C.card
 // Corner rounding of cards, tiles, ports and pills (1 = as designed, 0 = square).
 let RADIUS = 1;
 const rad = (n: number) => r1(n * RADIUS);
@@ -314,7 +318,9 @@ const WIRELESS_DASH = `stroke-width="1.8" stroke-dasharray="0.1 5" stroke-lineca
 const tunnel = (d: string, color: string, extra = "") =>
   `<path d="${d}" fill="none" stroke="${color}" stroke-width="6" stroke-linejoin="round"${extra}/>` +
   `<path d="${d}" fill="none" stroke="${C.bg}" stroke-width="3" stroke-linejoin="round"${extra}/>`;
-const linkNet = (l: Link) => [l.to, l.from].filter(has).map((id) => networkOf(ipOfId(id))).find(Boolean);
+// A link's own `network` wins (e.g. a hub's private Wi-Fi to a camera that
+// has no LAN IP); otherwise it's the network its ends' IPs sit on.
+const linkNet = (l: Link) => (has(l.network) ? netById.get(l.network) : undefined) ?? [l.to, l.from].filter(has).map((id) => networkOf(ipOfId(id))).find(Boolean);
 // VPN links run from the remote clients to the VPN's gateway, through the
 // internet: drawn as a green tunnel (a hollow pipe), never into ports.
 const isVpnLink = (l: Link) => (l.type ?? "").toLowerCase() === "vpn";
@@ -329,6 +335,7 @@ links.forEach((l, i) => {
   const missing = [l.from, l.to].filter((e) => !has(e) || (!deviceById.has(e) && !guestOwner.has(e)));
   if (missing.length) return warn(`${label}: no device or guest named ${missing.map((m) => `"${m ?? ""}"`).join(", ")}`);
   if (l.from === l.to) return warn(`${label}: links a device to itself`);
+  if (has(l.network) && !netById.has(l.network)) warn(`${label}: unknown network "${l.network}"`);
   if ((isWireless(l) || isVpnLink(l)) && (has(l.fromPort) || has(l.toPort))) {
     warn(`${label}: ${isVpnLink(l) ? "VPN" : "wireless"} links have no ports, ignoring ${[l.fromPort, l.toPort].filter(has).map((p) => `"${p}"`).join(", ")}`);
     l = { ...l, fromPort: null, toPort: null };
@@ -372,13 +379,67 @@ function iconAspect(file: string, data: Buffer): number {
   const a = vb[2] / vb[3];
   return Number.isFinite(a) && a > 0 ? a : 1;
 }
+// An icon that is only raster images placed in an SVG (e.g. a PNG placed in
+// Inkscape): its images and viewBox, so they can be embedded directly.
+// Many viewers (librsvg among them) won't load an image inside an SVG that is
+// itself drawn as an image, so wrapping the file would show nothing.
+function rasterIcon(svg: string): { viewBox: string; images: string[] } | null {
+  const body = svg.replace(/<\?xml[^>]*>|<!--[\s\S]*?-->/g, "");
+  const tags = [...body.matchAll(/<(\/?)([\w:-]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g)];
+  const attr = (a: string, n: string) => a.match(new RegExp(`\\s${n}\\s*=\\s*"([^"]*)"`))?.[1];
+  let viewBox: string | undefined;
+  const offsets: [number, number][] = [[0, 0]];
+  const images: string[] = [];
+  for (const [, close, name, attrs, self] of tags) {
+    const [ox, oy] = offsets[offsets.length - 1];
+    if (name === "svg") { if (!close) viewBox ??= attr(attrs, "viewBox"); continue; }
+    if (name === "g") {
+      if (close) { offsets.pop(); continue; }
+      const t = attr(attrs, "transform") ?? "";
+      const m = t.match(/^\s*translate\(\s*([-\d.e]+)[\s,]*([-\d.e]*)\s*\)\s*$/);
+      if (t && !m) return null;
+      const next: [number, number] = [ox + Number(m?.[1] ?? 0), oy + Number(m?.[2] || 0)];
+      if (!self) offsets.push(next);
+      continue;
+    }
+    if (name === "image") {
+      if (close) continue;
+      const href = (attr(attrs, "xlink:href") ?? attr(attrs, "href") ?? "").replace(/&#10;|\s/g, "");
+      if (!href.startsWith("data:image/") || attr(attrs, "transform")) return null;
+      const num = (n: string) => Number(attr(attrs, n) ?? 0);
+      images.push(`<image x="${num("x") + ox}" y="${num("y") + oy}" width="${num("width")}" height="${num("height")}" preserveAspectRatio="${attr(attrs, "preserveAspectRatio") ?? "xMidYMid meet"}" href="${href}"/>`);
+      continue;
+    }
+    // Editor bookkeeping draws nothing; anything else means real vector art.
+    if (name === "defs" && !close && !self) return null; // defs with content: not worth handling
+    if (/^(defs|title|desc|metadata|sodipodi:|inkscape:)/.test(name)) continue;
+    return null;
+  }
+  return viewBox && images.length ? { viewBox, images } : null;
+}
 function iconSymbol(file: string): { id: string; aspect: number } {
   let sym = iconSymbols.get(file);
   if (sym) return sym;
-  const data = readFileSync(file);
+  let data = readFileSync(file);
   sym = { id: `icon-${iconSymbols.size}`, aspect: iconAspect(file, data) };
+  // Browsers size an SVG drawn as an image from its width/height; with only a
+  // viewBox (as fit-icons leaves them), Firefox draws a raster embedded in it
+  // (e.g. a PNG placed in Inkscape) as nothing. Give the root its viewBox's size.
+  if (!file.endsWith(".png")) {
+    const svg = data.toString("utf8");
+    const root = svg.match(/<svg\b[^>]*>/)?.[0];
+    const vb = root?.match(/viewBox\s*=\s*["']\s*[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)/);
+    if (root && vb && !/\swidth\s*=/.test(root) && !/\sheight\s*=/.test(root))
+      data = Buffer.from(svg.replace(root, root.replace(/^<svg\b/, `<svg width="${vb[1]}" height="${vb[2]}"`)));
+  }
   const a = r1(sym.aspect * 1000) / 1000;
   const mime = file.endsWith(".png") ? "image/png" : "image/svg+xml";
+  const raster = file.endsWith(".svg") ? rasterIcon(data.toString("utf8")) : null;
+  if (raster) {
+    iconDefs.push(`<symbol id="${sym.id}" viewBox="0 0 ${a} 1"><svg width="${a}" height="1" viewBox="${raster.viewBox}" preserveAspectRatio="xMidYMid meet">${raster.images.join("")}</svg></symbol>`);
+    iconSymbols.set(file, sym);
+    return sym;
+  }
   iconDefs.push(`<symbol id="${sym.id}" viewBox="0 0 ${a} 1"><image width="${a}" height="1" preserveAspectRatio="xMidYMid meet" href="data:${mime};base64,${data.toString("base64")}"/></symbol>`);
   iconSymbols.set(file, sym);
   return sym;
@@ -644,7 +705,7 @@ function cloud(d: Device, cx: number, top: number): { svg: string; box: Box } {
 
 // ---------------------------------------------------------------- servers + guests
 
-const GUEST_W_MIN = 220;
+const GUEST_W_MIN = 240;
 const GUEST_GAP = 12;
 const GUEST_BASE_H = 64;
 const SERVICE_ROW = 18;
@@ -849,14 +910,36 @@ function layoutServer(d: Device, x: number, y: number, w: number) {
 
 // Access points sit together in one "WiFi mesh" panel beside the switch: one
 // compact tile each, with gaps wide enough for a wireless link and its label.
-const MESH_PAD = 14, MESH_GAP = 32, MESH_TILE_W = 176, MESH_ICON = 30;
+const MESH_PAD = 14, MESH_GAP = 32, MESH_TILE_MIN = 200, MESH_ICON = 30;
 const MESH_VGAP = 50; // between the hub and its satellites, room for the links' labels
-const isAp = (d: Device) => roleOf(d) === "access-point";
+// Devices that share one panel in the switch's row, like the mesh: the
+// access points ("WiFi mesh"), and a camera hub with its cameras ("cameras").
+// Each group is drawn as a little tree when one unit is cabled in and has
+// wireless links to the others.
+const GROUPS: Record<string, { key: string; label: string; fill: () => string }> = {
+  "access-point": { key: "mesh", label: "WiFi mesh", fill: () => C.meshCard },
+  "camera-hub": { key: "cameras", label: "cameras", fill: () => C.meshCard },
+  camera: { key: "cameras", label: "cameras", fill: () => C.meshCard },
+};
+const groupOf = (d: Device) => GROUPS[roleOf(d)];
+const isAp = (d: Device) => groupOf(d) !== undefined;
 const isRemote = (d: Device) => roleOf(d) === "remote";
 // With a hub, the mesh is a little tree: the hub alone on top, its satellites
 // in a row below it. Without one, all units share a row.
 const meshCols = (aps: Device[]) => (meshOrder(aps).hub ? Math.max(1, aps.length - 1) : aps.length);
-const meshWidth = (aps: Device[]) => 2 * MESH_PAD + meshCols(aps) * MESH_TILE_W + (meshCols(aps) - 1) * MESH_GAP;
+// Tiles are as wide as their name, model, IP and hostname need
+// (MESH_TILE_MIN to 250px); beyond that a
+// long model wraps onto a second line instead.
+const meshTileW = (aps: Device[]) => Math.min(250, Math.max(MESH_TILE_MIN, ...aps.flatMap((d) => [
+  12 + MESH_ICON + 9 + 12 + textWidth(d.name, 12, false, 600) + (dnsPill(d.ip) ? pillWidth(dnsPill(d.ip)!) + 6 : 0),
+  12 + MESH_ICON + 9 + 12 + (has(d.model) ? textWidth(d.model, 10.5) : 0),
+  24 + (has(d.ip) ? textWidth(d.ip, 11, true) : 0),
+  24 + (has(d.hostname) ? textWidth(d.hostname, 11, true) : 0),
+])));
+// With a hub, the links' labels sit under the trunk, not between the tiles,
+// so satellites can sit closer.
+const meshGap = (aps: Device[]) => (meshOrder(aps).hub ? 18 : MESH_GAP);
+const meshWidth = (aps: Device[]) => 2 * MESH_PAD + meshCols(aps) * meshTileW(aps) + (meshCols(aps) - 1) * meshGap(aps);
 
 // The hub is the unit cabled to the rest of the network (the main Deco), if
 // it has wireless links to the others; it goes on top with its satellites
@@ -874,16 +957,16 @@ function meshOrder(aps: Device[]): { order: Device[]; hub?: Device } {
 }
 
 // Word-wraps s into at most `lines` lines; the last one is cut short with "…".
-function wrap(s: string, max: number, size: number, lines = 2): string[] {
+function wrap(s: string, max: number, size: number, lines = 2, weight = 400): string[] {
   const out: string[] = [];
   let cur = "";
   for (const word of s.trim().split(/\s+/)) {
     const next = cur ? `${cur} ${word}` : word;
-    if (!cur || textWidth(next, size) <= max) cur = next;
+    if (!cur || textWidth(next, size, false, weight) <= max) cur = next;
     else { out.push(cur); cur = word; }
   }
   if (cur) out.push(cur);
-  if (out.length > lines) out.splice(lines - 1, out.length, fit(out.slice(lines - 1).join(" "), max, size));
+  if (out.length > lines) out.splice(lines - 1, out.length, fit(out.slice(lines - 1).join(" "), max, size, false, weight));
   return out;
 }
 
@@ -895,13 +978,19 @@ function meshTile(d: Device, x: number, y: number, w: number, h?: number): { svg
   const tx = x + 12 + MESH_ICON + 9, tw = x + w - 12 - tx, fw = w - 24;
   const dns = dnsPill(d.ip);
   const nameMax = tw - (dns ? pillWidth(dns) + 6 : 0);
-  const nameY = y + (has(d.model) ? 25 : 32);
+  // A long name wraps onto a second line (then the model gets one line).
+  const names = wrap(d.name, nameMax, 12, 2, 600);
+  const model = has(d.model) ? wrap(d.model, tw, 10.5, names.length > 1 ? 1 : 2) : [];
+  const nameY = y + [32, 25, 21][names.length + model.length - 1];
+  const modelY = nameY + 14 * names.length;
+  const last = names[names.length - 1];
   const parts: string[] = [
-    text(tx, nameY, d.name, { size: 12, weight: 600, max: nameMax }),
-    dns ? pill(tx + Math.min(textWidth(d.name, 12, false, 600), nameMax) + 6, nameY - 11, dns, C.dns) : "",
-    has(d.model) ? text(tx, y + 39, d.model, { size: 10.5, fill: C.dim, max: tw }) : "",
+    ...names.map((line, i) => text(tx, nameY + i * 14, line, { size: 12, weight: 600, max: nameMax })),
+    dns ? pill(tx + Math.min(textWidth(last, 12, false, 600), nameMax) + 6, nameY + 14 * (names.length - 1) - 11, dns, C.dns) : "",
+    ...model.map((line, i) => text(tx, modelY + i * 13, line, { size: 10.5, fill: C.dim, max: tw })),
   ];
-  let cy = y + 12 + MESH_ICON + 18;
+  const textEnd = model.length ? modelY + (model.length - 1) * 13 : nameY + 14 * (names.length - 1);
+  let cy = Math.max(y + 12 + MESH_ICON + 18, textEnd + 18);
   if (has(d.ip)) { parts.push(text(x + 12, cy, d.ip, { size: 11, mono: true, fill: ipColor(d.ip), max: fw })); cy += 15; }
   if (has(d.hostname)) { parts.push(text(x + 12, cy, d.hostname, { size: 11, mono: true, fill: C.host, max: fw })); cy += 15; }
   if (has(d.description)) for (const line of wrap(d.description, fw, 10)) { parts.push(text(x + 12, cy + 1, line, { size: 10, fill: C.dim })); cy += 13; }
@@ -918,8 +1007,10 @@ function layoutMesh(aps: Device[], x: number, y: number, w: number) {
   const { order, hub } = meshOrder(aps);
   const sats = order.filter((d) => d !== hub);
   const cols = meshCols(aps);
-  const tileW = (w - 2 * MESH_PAD - (cols - 1) * MESH_GAP) / cols;
-  const tileH = Math.max(...order.map((d) => meshTile(d, 0, 0, tileW).h));
+  const tileW = (w - 2 * MESH_PAD - (cols - 1) * meshGap(aps)) / cols;
+  // Each row of tiles is as tall as its tallest tile.
+  const rowH = (ds: Device[]) => Math.max(0, ...ds.map((d) => meshTile(d, 0, 0, tileW).h));
+  const hubH = hub ? rowH([hub]) : 0, satH = rowH(sats);
   // Angled name tab like a device card ("Fritz!Box · router"): the product
   // line the units share, then the role, e.g. "TP-Link Deco · WiFi mesh".
   // The product line is the models' common leading words, less model numbers
@@ -927,20 +1018,24 @@ function layoutMesh(aps: Device[], x: number, y: number, w: number) {
   const models = aps.map((d) => (has(d.model) ? d.model.trim().split(/\s+/) : []));
   const common = models[0].filter((w, i) => models.every((m) => m.slice(0, i + 1).join(" ") === models[0].slice(0, i + 1).join(" ")));
   while (common.length && /\d/.test(common[common.length - 1])) common.pop();
-  const [name, sub] = common.length ? [common.join(" "), " · WiFi mesh"] : ["WiFi mesh", ""];
+  const label = groupOf(aps[0])!.label;
+  const [name, sub] = common.length ? [common.join(" "), ` · ${label}`] : [label, ""];
   const nameW = textWidth(name, 15, false, 700);
   const tabW = Math.min(nameW + (sub ? textWidth(sub, 11) : 0) + 30, w - 30);
   // The hub (the unit the wireless links meet) is centred on top, its
   // satellites spread in a row below; without a hub, one row.
   const top = y + TAB_H + MESH_PAD;
-  const satTop = hub ? top + tileH + MESH_VGAP : top;
-  const satRowW = sats.length * tileW + (sats.length - 1) * MESH_GAP;
+  const satTop = hub ? top + hubH + MESH_VGAP : top;
+  const satRowW = sats.length * tileW + (sats.length - 1) * meshGap(aps);
   const tiles = [
-    ...(hub ? [{ d: hub, box: { x: x + (w - tileW) / 2, y: top, w: tileW, h: tileH, row: y } }] : []),
-    ...sats.map((d, i) => ({ d, box: { x: x + (w - satRowW) / 2 + i * (tileW + MESH_GAP), y: satTop, w: tileW, h: tileH, row: y } })),
+    ...(hub ? [{ d: hub, box: { x: x + (w - tileW) / 2, y: top, w: tileW, h: hubH, row: y } }] : []),
+    ...sats.map((d, i) => ({ d, box: { x: x + (w - satRowW) / 2 + i * (tileW + meshGap(aps)), y: satTop, w: tileW, h: satH, row: y } })),
   ];
   for (const t of tiles) boxes.set(t.d.id, t.box);
-  const fill = C.meshCard;
+  // Links into the top tiles come down through the panel's top edge: keep
+  // them right of its name tab.
+  for (const t of tiles) if (t.box.y === top) tabClear.set(t.box, x + tabW + 24);
+  const fill = groupOf(aps[0])!.fill();
   // Outline in the access points' own (neutral) colour: red is kept for WAN and DNS.
   const stroke = roleColor(aps[0]);
   const render = (h: number) =>
@@ -948,7 +1043,7 @@ function layoutMesh(aps: Device[], x: number, y: number, w: number) {
     text(x + 14, y + 19, name, { size: 15, weight: 700 }) +
     (sub ? text(x + 14 + nameW, y + 19, sub, { size: 11, fill: C.dim }) : "") +
     tiles.map((t) => meshTile(t.d, t.box.x, t.box.y, t.box.w, t.box.h).svg).join("");
-  return { h: satTop - y + tileH + MESH_PAD, render, fill };
+  return { h: satTop - y + (sats.length ? satH : hubH) + MESH_PAD, render, fill };
 }
 
 // ---------------------------------------------------------------- top panels
@@ -1024,7 +1119,7 @@ function legendPanel(x: number, y: number, w: number): { svg: string; h: number 
 const TIERS = ["internet", "router", "switch", "other"];
 const tierOf = (d: Device) => {
   const r = roleOf(d);
-  if (r === "access-point") return "switch"; // the mesh shares the switch's row
+  if (GROUPS[r]) return "switch"; // the mesh and camera panels share the switch's row
   if (r === "remote") return "router"; // VPN clients sit left of the router (see below)
   return r === "server" ? "server" : TIERS.includes(r) ? r : "other";
 };
@@ -1032,6 +1127,7 @@ const tierOf = (d: Device) => {
 const body: string[] = [];
 const boxes = new Map<string, Box>(); // device id -> box used for link anchors
 const meshFill = new Map<number, string>(); // row y -> its mesh panel's fill
+const tabClear = new Map<Box, number>(); // group tile -> least x a link may enter it at
 
 const title = has(lab.meta?.title) ? lab.meta.title : "Homelab";
 body.push(text(M, 66, title, { size: 34, weight: 700 }));
@@ -1059,11 +1155,11 @@ for (const tier of TIERS.slice(1)) {
   const side = tierDevices.some((d) => !isRemote(d)) ? tierDevices.filter(isRemote) : [];
   tierDevices = tierDevices.filter((d) => !side.includes(d));
   y += TIER_GAP;
-  const gap = 40;
+  let gap = 40;
   // A row item is a device card, or the access points together as one mesh
   // panel, placed where the first of them comes in the JSON.
-  const aps = tierDevices.filter(isAp);
-  let items = tierDevices.filter((d) => !isAp(d) || d === aps[0]).map((d) => (isAp(d) ? aps : [d]));
+  const groupMembers = (d: Device) => tierDevices.filter((o) => groupOf(o)?.key === groupOf(d)!.key);
+  let items = tierDevices.filter((d) => !isAp(d) || groupMembers(d)[0] === d).map((d) => (isAp(d) ? groupMembers(d) : [d]));
   // Order the row by the x of the port (or card) each item hangs from, so the
   // links from the tier above don't cross. JSON order unless every item has one.
   const upX = (devs: Device[]) => {
@@ -1080,21 +1176,44 @@ for (const tier of TIERS.slice(1)) {
   const keys = items.map(upX);
   if (keys.every((k) => k !== undefined)) items = items.map((it, i) => ({ it, k: keys[i]! })).sort((a, b) => a.k - b.k).map((o) => o.it);
   const wanted = items.map((it) => (isAp(it[0]) ? meshWidth(it) : deviceCardWidth(it[0])));
-  // Too wide: the mesh panel gives up room first (its tiles wrap and clip
-  // well), down to 140px tiles; only then is everything scaled.
-  const room = W - 2 * M - gap * (items.length - 1);
-  const over = wanted.reduce((a, b) => a + b, 0) - room;
+  // Group panels (mesh, cameras) that sit next to each other are packed close.
+  const GROUP_GAP = 40;
+  const tight = (i: number) => isAp(items[i][0]) && isAp(items[i + 1][0]);
+  const loose = items.slice(1).filter((_, i) => !tight(i)).length;
+  const gapsW = () => items.slice(1).reduce((a, _, i) => a + (tight(i) ? GROUP_GAP : gap), 0);
+  // Too wide: the gaps narrow first (down to 24px), then the group panels
+  // give up room (their tiles wrap and clip well), down to 140px tiles; only
+  // then is everything scaled.
+  let over = wanted.reduce((a, b) => a + b, 0) + gapsW() - (W - 2 * M);
+  if (over > 0 && loose) gap = Math.max(24, gap - over / loose);
+  const room = W - 2 * M - gapsW();
+  over = wanted.reduce((a, b) => a + b, 0) - room;
   items.forEach((it, i) => {
-    if (over > 0 && isAp(it[0])) wanted[i] = Math.max(wanted[i] - over, meshWidth(it) - meshCols(it) * (MESH_TILE_W - 140));
+    if (over <= 0 || !isAp(it[0])) return;
+    const shrunk = Math.max(wanted[i] - over, meshWidth(it) - meshCols(it) * (meshTileW(it) - 140));
+    over -= wanted[i] - shrunk;
+    wanted[i] = shrunk;
   });
   const fit = Math.min(1, room / wanted.reduce((a, b) => a + b, 0));
   const widths = wanted.map((w) => w * fit);
-  const totalW = widths.reduce((a, b) => a + b, 0) + (items.length - 1) * gap;
-  let x = (W - totalW) / 2;
+  const totalW = widths.reduce((a, b) => a + b, 0) + gapsW();
+  // A row that starts with group panels and also has cards (the switch): the
+  // panels go hard left, out of the way, and the cards are centred in the
+  // room right of them, so the core network reads first. Otherwise the row
+  // is centred.
+  const lead = items.findIndex((it) => !isAp(it[0]));
+  const packLeft = lead > 0;
+  let x = packLeft ? M : (W - totalW) / 2;
   type Placed = { mesh: ReturnType<typeof layoutMesh> } | { d: Device; x: number; w: number };
   const placed = items.map((it, i): Placed => {
+    if (packLeft && i === lead) {
+      // Centred on the page when that clears the panels, else in the room left.
+      const rest = widths.slice(i).reduce((a, b) => a + b, 0) + gap * (items.length - 1 - i);
+      const centred = (W - rest) / 2;
+      x = centred >= x - gap + 24 ? centred : x + Math.max(0, (W - M - x - rest) / 2);
+    }
     const px = x;
-    x += widths[i] + gap;
+    x += widths[i] + (i < items.length - 1 && tight(i) ? GROUP_GAP : gap);
     return isAp(it[0]) ? { mesh: layoutMesh(it, px, y, widths[i]) } : { d: it[0], x: px, w: widths[i] };
   });
   const h = Math.max(...placed.map((p) => ("mesh" in p ? p.mesh.h : measureDeviceCard(p.d, p.w))));
@@ -1145,8 +1264,12 @@ const servers = devices.filter((d) => tierOf(d) === "server");
 if (servers.length) {
   y += TIER_GAP;
   const gap = 24;
-  const w = (W - 2 * M - gap * (servers.length - 1)) / servers.length;
-  const laid = servers.map((d, i) => ({ d, x: M + i * (w + gap), l: layoutServer(d, M + i * (w + gap), y, w) }));
+  // Each card is at most SERVER_MAX_W wide (a 4-wide LXC grid), and the row
+  // is centred on the page, under the switch.
+  const SERVER_MAX_W = 1300;
+  const w = Math.min(SERVER_MAX_W, (W - 2 * M - gap * (servers.length - 1)) / servers.length);
+  const x0 = (W - (w * servers.length + gap * (servers.length - 1))) / 2;
+  const laid = servers.map((d, i) => ({ d, x: x0 + i * (w + gap), l: layoutServer(d, x0 + i * (w + gap), y, w) }));
   const h = Math.max(...laid.map((s) => s.l.h));
   for (const s of laid) {
     boxes.set(s.d.id, { x: s.x, y, w, h: s.l.h, tab: tabWidth(s.d, w) });
@@ -1210,19 +1333,43 @@ let lanes = 0;
 const linksOn = (box: Box, side: "up" | "down") => routed.filter((q) => (side === "up" ? q.up : q.down) === box).length;
 const spans = (b: Box, x: number) => x >= b.x + 12 && x <= b.x + b.w - 12;
 
+function ends(r: Routed) {
+  const upPort = portAt(r, "up"), downPort = portAt(r, "down");
+  let x1 = upPort?.x ?? upX.get(r)!, x2 = downPort?.x ?? downX.get(r)!;
+  if (!upPort && downPort && linksOn(r.up, "up") === 1 && spans(r.up, x2)) x1 = x2;
+  if (!downPort && upPort && linksOn(r.down, "down") === 1 && spans(r.down, x1)) x2 = x1;
+  const clear = tabClear.get(r.down);
+  if (!downPort && clear !== undefined && x2 < clear) x2 = Math.max(x2, Math.min(clear, r.down.x + r.down.w - 14));
+  return { upPort, downPort, x1, x2 };
+}
+// Links that leave one card and bend the same way into the same row get
+// their own horizontal runs, so they don't merge: the one leaving nearest
+// the side they head for runs highest, so none cross.
+const runOffset = new Map<Routed, number>();
+{
+  const groups = new Map<string, { r: Routed; x1: number }[]>();
+  for (const r of routed) {
+    const { x1, x2 } = ends(r);
+    if (x1 === x2) continue;
+    const k = `${r.upId}|${r.down.row ?? r.down.y}|${x2 < x1 ? "left" : "right"}`;
+    groups.set(k, [...(groups.get(k) ?? []), { r, x1 }]);
+  }
+  for (const [k, g] of groups) {
+    g.sort((a, b) => (k.endsWith("left") ? a.x1 - b.x1 : b.x1 - a.x1));
+    g.forEach(({ r }, i) => runOffset.set(r, (i - (g.length - 1) / 2) * 12));
+  }
+}
+
 const linkSvg: string[] = [];
 const portSvg: string[] = [];
 for (const r of routed) {
   const planned = isPlanned(r.l);
   const wan = isWanLink(r.l);
   const color = linkColor(r.l);
-  const upPort = portAt(r, "up"), downPort = portAt(r, "down");
-  let x1 = upPort?.x ?? upX.get(r)!, x2 = downPort?.x ?? downX.get(r)!;
-  if (!upPort && downPort && linksOn(r.up, "up") === 1 && spans(r.up, x2)) x1 = x2;
-  if (!downPort && upPort && linksOn(r.down, "down") === 1 && spans(r.down, x1)) x2 = x1;
+  const { upPort, downPort, x1, x2 } = ends(r);
   const y1 = upPort?.bottom ?? r.up.y + r.up.h;
   const y2 = downPort?.top ?? topAt(r.down, x2);
-  const ym = r1((r.down.row ?? r.down.y) - TIER_GAP / 2);
+  const ym = r1((r.down.row ?? r.down.y) - TIER_GAP / 2 + (runOffset.get(r) ?? 0));
   // Mesh tiles (boxes with a row) belong to their row, so they never sit "between".
   const between = allBoxes.filter((b) => b.row === undefined && b.y >= r.up.y + r.up.h && b.y + b.h <= r.down.y);
   let d: string;
@@ -1241,7 +1388,9 @@ for (const r of routed) {
     portSvg.push(`<rect x="${r1(px - 5)}" y="${r1(py - 3)}" width="10" height="6" rx="${rad(1.5)}" fill="${C.bg}" stroke="${color}" stroke-width="1.2"${planned ? ` opacity="0.5"` : ""}/>`);
   }
   const guest = guestOwner.get(r.downId)?.guests?.find((g) => g.id === r.downId);
-  const label = [r.l.label, r.l.cable, r.l.speed, guest ? `→ ${guest.name}` : null].filter(has).join(" · ");
+  // Cable and speed are only shown on the WAN link; LAN links stay unlabelled
+  // unless they have a label of their own.
+  const label = [r.l.label, ...(wan ? [r.l.cable, r.l.speed] : []), guest ? `→ ${guest.name}` : null].filter(has).join(" · ");
   if (label) linkSvg.push(text(x2 + 9, ym + 22, label, { size: 10, mono: true, fill: wan ? C.wan : C.dim }));
 }
 
