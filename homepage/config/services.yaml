@@ -1,0 +1,242 @@
+---
+# href          = what the browser opens (hostnames, via Caddy where it proxies them)
+# url / monitor = what Homepage polls (direct IPs, so tiles survive a Caddy or Pi-hole outage)
+# {{HOMEPAGE_VAR_*}} values come from /opt/homepage/.env
+
+- Core Services:
+    - Caddy:
+        icon: caddy.svg
+        description: Reverse proxy + local HTTPS
+        ping: 192.168.178.63
+        # Caddy's stats widget needs its admin API (:2019) opened to the LAN.
+        # That API has no login and can rewrite the proxy config, so it is left out.
+
+    - Pi-hole:
+        icon: pi-hole.svg
+        href: http://pihole.home.arpa/admin
+        description: Ad blocking + local DNS
+        siteMonitor: http://192.168.178.73/admin/
+        widget:
+          type: pihole
+          url: http://192.168.178.73
+          version: 6
+          fields: ["queries", "blocked", "blocked_percent", "gravity"]
+
+    - ntfy:
+        icon: ntfy.svg
+        href: http://ntfy.home.arpa
+        description: Push notifications
+        siteMonitor: http://192.168.178.39/v1/health
+        widget:
+          type: ntfy
+          url: http://192.168.178.39
+          topic: "{{HOMEPAGE_VAR_NTFY_TOPIC}}"
+          # key: "{{HOMEPAGE_VAR_NTFY_TOKEN}}" # only if the topic is access-controlled
+          fields: ["title", "message", "lastReceived"]
+
+    - Uptime Kuma:
+        icon: uptime-kuma.svg
+        href: https://uptime.home.arpa
+        description: Uptime monitoring
+        siteMonitor: http://192.168.178.49:3001
+        widget:
+          type: uptimekuma
+          url: http://192.168.178.49:3001
+          slug: homelab # slug of a published Uptime Kuma status page
+
+- Radio:
+    - OpenHamClock:
+        icon: mdi-radio-tower
+        href: https://openhamclock.home.arpa
+        description: Radio propagation monitoring
+        siteMonitor: http://192.168.178.61:3000
+        widget:
+          type: customapi
+          url: http://192.168.178.61:3000/api/health?format=json
+          refreshInterval: 60000
+          mappings:
+            - field: subsystemStatus
+              label: Feeds
+            - field: uptimeFormatted
+              label: Uptime
+            - field: version
+              label: Version
+
+    - Wavelog:
+        icon: wavelog.png
+        href: https://wavelog.home.arpa
+        description: Radio contact logs
+        siteMonitor: http://192.168.178.70/robots.txt
+        widget:
+          type: customapi
+          url: http://192.168.178.70/index.php/api/statistics/{{HOMEPAGE_VAR_WAVELOG_KEY}}
+          refreshInterval: 300000
+          mappings:
+            - field: Today
+              label: Today
+              format: number
+            - field: month_qsos
+              label: Month
+              format: number
+            - field: year_qsos
+              label: Year
+              format: number
+            - field: total_qsos
+              label: Total QSOs
+              format: number
+
+- Knowledge and Productivity:
+    - Eolas:
+        icon: mdi-book-open-page-variant
+        href: https://eolas.home.arpa
+        description: Custom knowledge base
+        siteMonitor: http://192.168.178.71:3000
+
+    - linkding:
+        icon: linkding.svg
+        href: https://linkding.home.arpa
+        description: Ephemeral bookmarks
+        siteMonitor: http://192.168.178.53:9090
+        widget:
+          type: customapi
+          url: http://192.168.178.53:9090/api/bookmarks/?limit=1
+          refreshInterval: 300000
+          headers:
+            Authorization: "Token {{HOMEPAGE_VAR_LINKDING_TOKEN}}"
+          mappings:
+            - field: count
+              label: Bookmarks
+              format: number
+
+    - Linkwarden:
+        icon: linkwarden.png
+        href: https://linkwarden.home.arpa
+        description: Persistent technical bookmarks
+        siteMonitor: http://192.168.178.67:3000
+        widget:
+          type: linkwarden
+          url: http://192.168.178.67:3000
+          key: "{{HOMEPAGE_VAR_LINKWARDEN_KEY}}"
+          fields: ["links", "collections", "tags"]
+
+    - Radicale:
+        icon: radicale.svg
+        href: https://radicale.home.arpa
+        description: CalDAV server, calendar + todos
+        siteMonitor: http://192.168.178.66:5232
+
+    - Wakapi:
+        icon: wakapi.svg
+        href: https://wakapi.home.arpa
+        description: Code metrics
+        siteMonitor: http://192.168.178.74:3000/api/health
+        widgets:
+          - type: customapi
+            url: http://192.168.178.74:3000/api/compat/wakatime/v1/users/current/statusbar/today
+            refreshInterval: 300000
+            headers:
+              Authorization: "Basic {{HOMEPAGE_VAR_WAKAPI_KEY_B64}}"
+            mappings:
+              - field: data.grand_total.text
+                label: Today
+          - type: customapi
+            url: http://192.168.178.74:3000/api/compat/wakatime/v1/users/current/summaries?range=week
+            refreshInterval: 300000
+            headers:
+              Authorization: "Basic {{HOMEPAGE_VAR_WAKAPI_KEY_B64}}"
+            mappings:
+              - field: cumulative_total.text
+                label: This week
+
+- Proxmox Cluster:
+    - pve1:
+        icon: proxmox-light.svg
+        href: https://pve1.home.arpa:8006
+        description: ThinkPad X220 · i5-2520M · 8 GB
+        ping: 192.168.178.68
+        widget:
+          type: proxmox
+          url: https://192.168.178.68:8006
+          username: "{{HOMEPAGE_VAR_PROXMOX_TOKEN}}"
+          password: "{{HOMEPAGE_VAR_PROXMOX_SECRET}}"
+          node: pve1
+
+    - pve2:
+        icon: proxmox-light.svg
+        href: https://pve2.home.arpa:8006
+        description: OptiPlex 7060 · i7-8700 · 32 GB
+        ping: 192.168.178.76
+        widget:
+          type: proxmox
+          url: https://192.168.178.76:8006
+          username: "{{HOMEPAGE_VAR_PROXMOX_TOKEN}}"
+          password: "{{HOMEPAGE_VAR_PROXMOX_SECRET}}"
+          node: pve2
+
+    - pve3:
+        icon: proxmox-light.svg
+        href: https://pve3.home.arpa:8006
+        description: OptiPlex 7050 · i5-6500T · 16 GB
+        ping: 192.168.178.57
+        widget:
+          type: proxmox
+          url: https://192.168.178.57:8006
+          username: "{{HOMEPAGE_VAR_PROXMOX_TOKEN}}"
+          password: "{{HOMEPAGE_VAR_PROXMOX_SECRET}}"
+          node: pve3
+
+- Servers:
+    - core1:
+        icon: si-hp
+        description: HP t520 · Debian · Uptime Kuma
+        ping: 192.168.178.49
+
+    - vault1:
+        icon: si-hp
+        description: HP t520 · Debian · backups planned
+        ping: 192.168.178.78
+
+- Network:
+    - FRITZ!Box:
+        icon: fritzbox.svg
+        href: http://fritzbox.home.arpa
+        description: Router, DHCP, WireGuard
+        ping: 192.168.178.1
+        widget:
+          type: fritzbox
+          url: http://192.168.178.1
+          fields: ["connectionStatus", "uptime", "down", "up"]
+
+    - Deco Lounge (Main):
+        icon: tp-link.svg
+        href: http://192.168.178.32
+        description: Deco X20 · wired access point
+        ping: 192.168.178.32
+
+    - Deco Lounge (Aux):
+        icon: tp-link.svg
+        description: Deco X20 · mesh satellite
+        ping: 192.168.178.33
+
+    - Deco (Shack):
+        icon: tp-link.svg
+        description: Deco X20 · mesh satellite
+        ping: 192.168.178.42
+
+    # The Zyxel has no IP on the diagram. Fill it in and uncomment:
+    # - Zyxel GS1200-8:
+    #     icon: zyxel-networks.svg
+    #     href: http://192.168.178.X
+    #     description: 8-port web-managed switch
+    #     ping: 192.168.178.X
+
+- Smart Home:
+    - Hue Bridge:
+        icon: si-philipshue
+        description: Philips Hue lighting
+        ping: 192.168.178.22
+
+    - Reolink Home Hub Mini:
+        icon: reolink.svg
+        description: Camera base station + doorbell
+        ping: 192.168.178.65
