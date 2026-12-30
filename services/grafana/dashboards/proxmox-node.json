@@ -1,0 +1,763 @@
+{
+  "title": "Proxmox node",
+  "uid": "proxmox-node",
+  "tags": ["proxmox"],
+  "schemaVersion": 39,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "timezone": "browser",
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus",
+        "hide": 2,
+        "refresh": 1
+      },
+      {
+        "name": "node",
+        "label": "Node",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": {
+          "query": "label_values(pve_node_info, name)",
+          "refId": "node"
+        },
+        "definition": "label_values(pve_node_info, name)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": { "text": "pve3", "value": "pve3" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Details",
+      "description": "",
+      "type": "table",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (node) (label_replace(pve_up{id=\"node/$node\"}, \"node\", \"$node\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "expr": "max by (node) (label_replace(pve_uptime_seconds{id=\"node/$node\"}, \"node\", \"$node\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "expr": "max by (node) (label_replace(node_load1{job=\"metal\",host=\"$node\"}, \"node\", \"$node\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "expr": "max by (node) (label_replace(node_load5{job=\"metal\",host=\"$node\"}, \"node\", \"$node\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "expr": "max by (node) (label_replace(node_load15{job=\"metal\",host=\"$node\"}, \"node\", \"$node\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "F",
+          "expr": "max by (node) (label_replace(node_ksmd_pages_sharing{job=\"metal\",host=\"$node\"} * 4096, \"node\", \"$node\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "G",
+          "expr": "max by (node, release) (label_replace(node_uname_info{job=\"metal\",host=\"$node\"}, \"node\", \"$node\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "H",
+          "expr": "max by (node, model_name) (label_replace(node_cpu_info{job=\"metal\",host=\"$node\"}, \"node\", \"$node\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        { "id": "merge", "options": {} },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #G": true,
+              "Value #H": true
+            },
+            "renameByName": {
+              "node": "Node",
+              "model_name": "CPU model",
+              "release": "Kernel",
+              "Value #A": "Status",
+              "Value #B": "Uptime",
+              "Value #C": "Load 1m",
+              "Value #D": "Load 5m",
+              "Value #E": "Load 15m",
+              "Value #F": "KSM sharing",
+              "Value #G": "x",
+              "Value #H": "y"
+            },
+            "indexByName": {
+              "node": 0,
+              "model_name": 1,
+              "release": 2,
+              "Value #A": 3,
+              "Value #B": 4,
+              "Value #C": 5,
+              "Value #D": 6,
+              "Value #E": 7,
+              "Value #F": 8,
+              "Value #G": 9,
+              "Value #H": 10
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [{ "displayName": "Node", "desc": false }]
+      },
+      "fieldConfig": {
+        "defaults": { "custom": { "align": "left" } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Node" },
+            "properties": [
+              { "id": "custom.width", "value": 80 },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "pve1": { "text": "pve1", "color": "#F48FB1" },
+                      "pve2": { "text": "pve2", "color": "#64A8FF" },
+                      "pve3": { "text": "pve3", "color": "#B6D957" }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Status" },
+            "properties": [
+              { "id": "custom.width", "value": 90 },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": { "text": "Offline", "color": "red" },
+                      "1": { "text": "Online", "color": "green" }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Uptime" },
+            "properties": [
+              { "id": "unit", "value": "s" },
+              { "id": "decimals", "value": 1 },
+              { "id": "custom.width", "value": 120 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Load 1m" },
+            "properties": [
+              { "id": "decimals", "value": 2 },
+              { "id": "custom.width", "value": 100 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Load 5m" },
+            "properties": [
+              { "id": "decimals", "value": 2 },
+              { "id": "custom.width", "value": 100 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Load 15m" },
+            "properties": [
+              { "id": "decimals", "value": 2 },
+              { "id": "custom.width", "value": 100 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "KSM sharing" },
+            "properties": [
+              { "id": "unit", "value": "bytes" },
+              { "id": "decimals", "value": 1 },
+              { "id": "custom.width", "value": 120 }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "title": "Usage",
+      "description": "",
+      "type": "table",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (n, metric) (label_replace(label_replace((100 * pve_cpu_usage_ratio{id=\"node/$node\"}), \"n\", \"1\", \"\", \"\"), \"metric\", \"CPU usage\", \"\", \"\")) or max by (n, metric) (label_replace(label_replace((100 * avg by (host) (rate(node_cpu_seconds_total{job=\"metal\",host=\"$node\",mode=\"iowait\"}[$__rate_interval]))), \"n\", \"2\", \"\", \"\"), \"metric\", \"IO delay\", \"\", \"\")) or max by (n, metric) (label_replace(label_replace((100 * (pve_memory_usage_bytes{id=\"node/$node\"}) / pve_memory_size_bytes{id=\"node/$node\"}), \"n\", \"3\", \"\", \"\"), \"metric\", \"RAM\", \"\", \"\")) or max by (n, metric) (label_replace(label_replace((100 * (node_memory_SwapTotal_bytes{job=\"metal\",host=\"$node\"} - node_memory_SwapFree_bytes{job=\"metal\",host=\"$node\"}) / node_memory_SwapTotal_bytes{job=\"metal\",host=\"$node\"}), \"n\", \"4\", \"\", \"\"), \"metric\", \"Swap\", \"\", \"\")) or max by (n, metric) (label_replace(label_replace((100 * (pve_disk_usage_bytes{id=\"node/$node\"}) / pve_disk_size_bytes{id=\"node/$node\"}), \"n\", \"5\", \"\", \"\"), \"metric\", \"Root disk\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "expr": "max by (n, metric) (label_replace(label_replace((pve_memory_usage_bytes{id=\"node/$node\"}), \"n\", \"3\", \"\", \"\"), \"metric\", \"RAM\", \"\", \"\")) or max by (n, metric) (label_replace(label_replace((node_memory_SwapTotal_bytes{job=\"metal\",host=\"$node\"} - node_memory_SwapFree_bytes{job=\"metal\",host=\"$node\"}), \"n\", \"4\", \"\", \"\"), \"metric\", \"Swap\", \"\", \"\")) or max by (n, metric) (label_replace(label_replace((pve_disk_usage_bytes{id=\"node/$node\"}), \"n\", \"5\", \"\", \"\"), \"metric\", \"Root disk\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "expr": "max by (n, metric) (label_replace(label_replace((pve_memory_size_bytes{id=\"node/$node\"}), \"n\", \"3\", \"\", \"\"), \"metric\", \"RAM\", \"\", \"\")) or max by (n, metric) (label_replace(label_replace((node_memory_SwapTotal_bytes{job=\"metal\",host=\"$node\"}), \"n\", \"4\", \"\", \"\"), \"metric\", \"Swap\", \"\", \"\")) or max by (n, metric) (label_replace(label_replace((pve_disk_size_bytes{id=\"node/$node\"}), \"n\", \"5\", \"\", \"\"), \"metric\", \"Root disk\", \"\", \"\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        { "id": "merge", "options": {} },
+        {
+          "id": "sortBy",
+          "options": { "fields": {}, "sort": [{ "field": "n" }] }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true, "n": true },
+            "renameByName": {
+              "metric": "Resource",
+              "Value #A": "Used %",
+              "Value #B": "Used",
+              "Value #C": "Total"
+            },
+            "indexByName": {
+              "metric": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3
+            }
+          }
+        }
+      ],
+      "options": { "showHeader": true, "cellHeight": "sm", "sortBy": [] },
+      "fieldConfig": {
+        "defaults": { "custom": { "align": "left" } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Resource" },
+            "properties": [{ "id": "custom.width", "value": 110 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Used" },
+            "properties": [
+              { "id": "unit", "value": "bytes" },
+              { "id": "decimals", "value": 1 },
+              { "id": "custom.width", "value": 100 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Total" },
+            "properties": [
+              { "id": "unit", "value": "bytes" },
+              { "id": "decimals", "value": 1 },
+              { "id": "custom.width", "value": 100 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Used %" },
+            "properties": [
+              { "id": "unit", "value": "percent" },
+              { "id": "decimals", "value": 0 },
+              { "id": "min", "value": 0 },
+              { "id": "max", "value": 100 },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "#5794F2", "value": null },
+                    { "color": "orange", "value": 80 },
+                    { "color": "red", "value": 90 }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "color"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "title": "CPU usage",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(100 * pve_cpu_usage_ratio{id=\"node/$node\"})",
+          "legendFormat": "CPU usage"
+        },
+        {
+          "refId": "B",
+          "expr": "100 * avg by (host) (rate(node_cpu_seconds_total{job=\"metal\",host=\"$node\",mode=\"iowait\"}[$__rate_interval]))",
+          "legendFormat": "IO delay"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "CPU usage" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "#5794F2" }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "IO delay" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "orange" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "title": "Server load",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 13, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "node_load1{job=\"metal\",host=\"$node\"}",
+          "legendFormat": "Load average (1m)"
+        },
+        {
+          "refId": "B",
+          "expr": "max(pve_cpu_usage_limit{id=\"node/$node\"})",
+          "legendFormat": "CPU cores"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Load average (1m)" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "#73BF69" }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "CPU cores" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "red" }
+              }
+            ]
+          }
+        ]
+      },
+      "description": "Load above the red line means more work is waiting than the CPU has cores for."
+    },
+    {
+      "id": 5,
+      "title": "Memory usage",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 13, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "node_memory_MemTotal_bytes{job=\"metal\",host=\"$node\"}",
+          "legendFormat": "Total"
+        },
+        {
+          "refId": "B",
+          "expr": "node_memory_MemAvailable_bytes{job=\"metal\",host=\"$node\"}",
+          "legendFormat": "Available"
+        },
+        {
+          "refId": "C",
+          "expr": "node_memory_MemTotal_bytes{job=\"metal\",host=\"$node\"} - node_memory_MemAvailable_bytes{job=\"metal\",host=\"$node\"}",
+          "legendFormat": "Used"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Total" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "#808080" }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Available" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "#73BF69" }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Used" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "#B877D9" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "title": "Network traffic",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 22, "w": 24, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "8 * sum by (host) (rate(node_network_receive_bytes_total{job=\"metal\",host=\"$node\",device=~\"en.*|eth.*|nic.*\"}[$__rate_interval]))",
+          "legendFormat": "In"
+        },
+        {
+          "refId": "B",
+          "expr": "8 * sum by (host) (rate(node_network_transmit_bytes_total{job=\"metal\",host=\"$node\",device=~\"en.*|eth.*|nic.*\"}[$__rate_interval]))",
+          "legendFormat": "Out"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "In" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "#4DD0E1" }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Out" },
+            "properties": [
+              {
+                "id": "color",
+                "value": { "mode": "fixed", "fixedColor": "#F2CC0C" }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "title": "Guests on this node",
+      "description": "CPU and RAM are each a share of what that guest has been given.",
+      "type": "table",
+      "gridPos": { "x": 0, "y": 31, "w": 24, "h": 12 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "label_replace(max by (id, name, node, type) ((pve_up) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=\"$node\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "expr": "label_replace(max by (id, name, node, type) ((pve_cpu_usage_limit) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=\"$node\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "expr": "label_replace(max by (id, name, node, type) ((100 * pve_cpu_usage_ratio) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=\"$node\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "expr": "label_replace(max by (id, name, node, type) ((pve_memory_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=\"$node\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "expr": "label_replace(max by (id, name, node, type) ((100 * pve_memory_usage_bytes / pve_memory_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=\"$node\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        { "id": "merge", "options": {} },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "id": true,
+              "node": true,
+              "type": true
+            },
+            "renameByName": {
+              "vmid": "ID",
+              "name": "Name",
+              "Value #A": "Status",
+              "Value #B": "Cores",
+              "Value #C": "CPU",
+              "Value #D": "RAM given",
+              "Value #E": "RAM"
+            },
+            "indexByName": {
+              "vmid": 0,
+              "name": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [{ "displayName": "Name", "desc": false }]
+      },
+      "fieldConfig": {
+        "defaults": { "custom": { "align": "left" } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "ID" },
+            "properties": [{ "id": "custom.width", "value": 70 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Name" },
+            "properties": [{ "id": "custom.width", "value": 180 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Status" },
+            "properties": [
+              { "id": "custom.width", "value": 100 },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": { "text": "Stopped", "color": "red" },
+                      "1": { "text": "Running", "color": "green" }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Cores" },
+            "properties": [{ "id": "custom.width", "value": 80 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "RAM given" },
+            "properties": [
+              { "id": "unit", "value": "bytes" },
+              { "id": "decimals", "value": 1 },
+              { "id": "custom.width", "value": 110 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "CPU" },
+            "properties": [
+              { "id": "unit", "value": "percent" },
+              { "id": "decimals", "value": 0 },
+              { "id": "min", "value": 0 },
+              { "id": "max", "value": 100 },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "#5794F2", "value": null },
+                    { "color": "orange", "value": 70 },
+                    { "color": "red", "value": 90 }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "color"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "RAM" },
+            "properties": [
+              { "id": "unit", "value": "percent" },
+              { "id": "decimals", "value": 0 },
+              { "id": "min", "value": 0 },
+              { "id": "max", "value": 100 },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "#B877D9", "value": null },
+                    { "color": "orange", "value": 80 },
+                    { "color": "red", "value": 90 }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "color"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "type": "link",
+      "title": "Proxmox overview",
+      "url": "/d/proxmox-overview",
+      "icon": "dashboard"
+    }
+  ]
+}
