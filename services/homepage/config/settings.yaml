@@ -1,0 +1,46 @@
+---
+title: Homelab
+description: Homelab services and hardware
+theme: dark
+color: slate
+headerStyle: clean
+cardStyle: hairline
+font: plexData
+language: en-GB
+target: _blank
+statusStyle: dot
+fullWidth: true
+useEqualHeights: true
+disableIndexing: true
+
+quicklaunch:
+  searchDescriptions: true
+  hideInternetSearch: false
+  hideVisitURL: false
+  provider: duckduckgo
+
+layout:
+  Network:
+    style: row
+    columns: 5
+  Proxmox Cluster:
+    style: row
+    columns: 3
+  Servers:
+    style: row
+    columns: 2
+  Smart Home:
+    style: row
+    columns: 2
+  Core Services:
+    style: row
+    columns: 5
+  Knowledge and Productivity:
+    style: row
+    columns: 5
+  Radio:
+    style: row
+    columns: 2
+  Links:
+    style: row
+    columns: 3
