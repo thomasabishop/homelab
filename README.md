@@ -4,7 +4,7 @@ Design and specification of my homelab.
 
 ## Network diagram
 
-![](./img/homelab-dark.svg)
+![](./img/homelab-dark.png)
 
 ## Current hardware
 
