@@ -1,0 +1,97 @@
+# The Caddyfile is an easy way to configure your Caddy web server.
+#
+# Unless the file starts with a global options block, the first
+# uncommented line is always the address of your site.
+#
+# To use your own domain name (with automatic HTTPS), first make
+# sure your domain's A/AAAA DNS records are properly pointed to
+# this machine's public IP, then replace ":80" below with your
+# domain name.
+
+{
+	local_certs
+	skip_install_trust
+}
+
+navidrome.home.arpa {
+	reverse_proxy 192.168.178.80:4533
+}
+
+loki.home.arpa {
+	reverse_proxy 192.168.178.79:3100
+}
+
+grafana.home.arpa {
+	reverse_proxy 192.168.178.77:3000
+}
+
+prometheus.home.arpa {
+	reverse_proxy 192.168.178.64:9090
+}
+
+ntfy.home.arpa {
+	reverse_proxy 192.168.178.39
+}
+
+homepage.home.arpa {
+	reverse_proxy 192.168.178.56:3000
+}
+
+uptime.home.arpa {
+	reverse_proxy 192.168.178.49:3001
+}
+
+wakapi.home.arpa {
+	reverse_proxy 192.168.178.74:3000
+}
+
+linkwarden.home.arpa {
+	reverse_proxy 192.168.178.67:3000
+}
+
+linkding.home.arpa {
+	reverse_proxy 192.168.178.53:9090
+}
+
+wavelog.home.arpa {
+	reverse_proxy 192.168.178.70:80
+}
+
+radicale.home.arpa {
+	reverse_proxy 192.168.178.66:5232
+}
+
+openhamclock.home.arpa {
+	reverse_proxy 192.168.178.61:3000
+}
+
+eolas.home.arpa {
+	handle_path /api/* {
+		reverse_proxy 192.168.178.71:3001
+	}
+	reverse_proxy 192.168.178.71:3000
+}
+
+pihole.home.arpa {
+	reverse_proxy 192.168.178.73:80
+}
+
+
+pve1.home.arpa {
+	reverse_proxy https://192.168.178.68:8006 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
+
+proxmox.home.arpa {
+	reverse_proxy https://192.168.178.68:8006 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
+
+# Refer to the Caddy docs for more information:
+# https://caddyserver.com/docs/caddyfile
