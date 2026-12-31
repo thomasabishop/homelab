@@ -339,7 +339,15 @@
           },
           {
             "matcher": { "id": "byName", "options": "Model" },
-            "properties": [{ "id": "custom.width", "value": 340 }]
+            "properties": [
+              { "id": "custom.width", "value": 340 },
+              {
+                "id": "mappings",
+                "value": [
+                  { "type": "value", "options": { "PSSD T7": { "text": "SAMSUNG-T7" } } }
+                ]
+              }
+            ]
           },
           {
             "matcher": { "id": "byName", "options": "Size" },
