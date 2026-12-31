@@ -36,30 +36,15 @@
         "current": { "text": ["All"], "value": ["$__all"] }
       },
       {
-        "name": "type",
-        "label": "Type",
-        "type": "custom",
-        "query": "LXC : lxc,VM : qemu",
-        "multi": false,
-        "includeAll": true,
-        "allValue": ".*",
-        "current": { "text": "All", "value": "$__all" },
-        "options": [
-          { "text": "All", "value": "$__all", "selected": true },
-          { "text": "LXC", "value": "lxc", "selected": false },
-          { "text": "VM", "value": "qemu", "selected": false }
-        ]
-      },
-      {
         "name": "guest",
         "label": "Guest",
         "type": "query",
         "datasource": { "type": "prometheus", "uid": "${datasource}" },
         "query": {
-          "query": "label_values(pve_guest_info{node=~\"$node\",type=~\"$type\"}, name)",
+          "query": "label_values(pve_guest_info{node=~\"$node\"}, name)",
           "refId": "guest"
         },
-        "definition": "label_values(pve_guest_info{node=~\"$node\",type=~\"$type\"}, name)",
+        "definition": "label_values(pve_guest_info{node=~\"$node\"}, name)",
         "refresh": 2,
         "sort": 1,
         "multi": true,
@@ -116,7 +101,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(pve_up * on (id) group_left (node) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"})",
+          "expr": "sum(pve_up * on (id) group_left (node) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"})",
           "instant": true,
           "range": false
         }
@@ -152,7 +137,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum((1 - pve_up) * on (id) group_left (node) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"})",
+          "expr": "sum((1 - pve_up) * on (id) group_left (node) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"})",
           "instant": true,
           "range": false
         }
@@ -390,63 +375,63 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(max by (id, name, node, type) ((pve_up) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) ((pve_up) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "B",
-          "expr": "label_replace(max by (id, name, node, type) ((pve_uptime_seconds > 0) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) ((pve_uptime_seconds > 0) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "C",
-          "expr": "label_replace(max by (id, name, node, type) ((pve_cpu_usage_limit) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) ((pve_cpu_usage_limit) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "D",
-          "expr": "label_replace(max by (id, name, node, type) ((100 * pve_cpu_usage_ratio) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) ((100 * pve_cpu_usage_ratio) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "E",
-          "expr": "label_replace(max by (id, name, node, type) ((pve_memory_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) ((pve_memory_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "F",
-          "expr": "label_replace(max by (id, name, node, type) ((100 * pve_memory_usage_bytes / pve_memory_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) ((100 * pve_memory_usage_bytes / pve_memory_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "G",
-          "expr": "label_replace(max by (id, name, node, type) ((pve_disk_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) ((pve_disk_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "H",
-          "expr": "label_replace(max by (id, name, node, type) ((100 * (pve_disk_usage_bytes > 0) / pve_disk_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) ((100 * (pve_disk_usage_bytes > 0) / pve_disk_size_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "I",
-          "expr": "label_replace(max by (id, name, node, type) (((pve_not_backed_up_info * 0) or on (id) (pve_up * 0 + 1)) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
+          "expr": "label_replace(max by (id, name, node, type) (((pve_not_backed_up_info * 0) or on (id) (pve_up * 0 + 1)) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\")",
           "format": "table",
           "instant": true,
           "range": false
@@ -530,7 +515,8 @@
           {
             "matcher": { "id": "byName", "options": "Type" },
             "properties": [
-              { "id": "custom.width", "value": 65 },
+              { "id": "custom.width", "value": 90 },
+              { "id": "custom.filterable", "value": true },
               {
                 "id": "mappings",
                 "value": [
@@ -877,7 +863,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (name, vmid) (label_replace(max by (id, name, node, type) ((100 * pve_cpu_usage_ratio) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\"))",
+          "expr": "max by (name, vmid) (label_replace(max by (id, name, node, type) ((100 * pve_cpu_usage_ratio) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\"))",
           "legendFormat": "{{name}}"
         }
       ],
@@ -908,7 +894,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (name, vmid) (label_replace(max by (id, name, node, type) ((pve_memory_usage_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\"))",
+          "expr": "max by (name, vmid) (label_replace(max by (id, name, node, type) ((pve_memory_usage_bytes) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\"))",
           "legendFormat": "{{name}}"
         }
       ],
@@ -939,7 +925,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (name, vmid) (label_replace(max by (id, name, node, type) ((8 * (rate(pve_network_receive_bytes_total[$__rate_interval]) + rate(pve_network_transmit_bytes_total[$__rate_interval]))) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\"))",
+          "expr": "max by (name, vmid) (label_replace(max by (id, name, node, type) ((8 * (rate(pve_network_receive_bytes_total[$__rate_interval]) + rate(pve_network_transmit_bytes_total[$__rate_interval]))) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\"))",
           "legendFormat": "{{name}}"
         }
       ],
@@ -970,7 +956,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (name, vmid) (label_replace(max by (id, name, node, type) ((rate(pve_disk_read_bytes_total[$__rate_interval]) + rate(pve_disk_written_bytes_total[$__rate_interval])) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\",type=~\"$type\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\"))",
+          "expr": "max by (name, vmid) (label_replace(max by (id, name, node, type) ((rate(pve_disk_read_bytes_total[$__rate_interval]) + rate(pve_disk_written_bytes_total[$__rate_interval])) * on (id) group_left (name, node, type) pve_guest_info{template!=\"1\",node=~\"$node\",name=~\"$guest\"}), \"vmid\", \"$1\", \"id\", \"[^/]+/(.*)\"))",
           "legendFormat": "{{name}}"
         }
       ],
